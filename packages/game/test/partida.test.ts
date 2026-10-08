@@ -198,7 +198,7 @@ describe('las rondas de la partida', () => {
 
 describe('resumenPartida', () => {
   const registro = (ronda: number, resultado: 'ganada' | 'perdida', puntos: number, avalanchaMax: number): RegistroRonda => ({
-    version: 2,
+    version: 3,
     sesion: 's',
     jugador: null,
     indice: ronda,
@@ -218,6 +218,8 @@ describe('resumenPartida', () => {
     partida: 1,
     rondaPartida: ronda,
     modo: 'partida',
+    repeticiones: 0,
+    ayudaAbierta: 0,
   });
 
   it('rondas superadas, ronda alcanzada, puntos acumulados y mayor avalancha', () => {

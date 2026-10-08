@@ -359,27 +359,49 @@ export function disponerAyuda(ventana: Ventana, n: number, tema: Tema = TEMA): D
 
 /**
  * La línea de la narración guiada: la línea de información bajo la mano, que durante una cascada no tiene otro uso.
- * Está fuera del tablero y de la zona de los puntos flotantes (`zonaPopups`), lejos de la etiqueta de cadena (en la
- * banda superior) y no se mueve con el temblor, que solo desplaza el tablero y los puntos flotantes.
+ * Está fuera del tablero y del trayecto de los puntos viajeros (`trayectoPunto`, del tablero hacia arriba), lejos de
+ * la etiqueta de cadena (en la banda superior) y no se mueve con el temblor, que solo desplaza el tablero.
  */
 export function disponerNarracion(ventana: Ventana, tema: Tema = TEMA): Rect {
   return disponerMano(ventana, 0, tema).descripcion;
 }
 
+/** Posición y tamaño de letra de un punto viajero en pantalla, en píxeles. */
+export type PosicionPunto = { readonly x: number; readonly y: number; readonly tamano: number };
+
 /**
- * Rectángulo que pueden ocupar los puntos flotantes y el tablero, temblor incluido: el tablero ampliado por lo que se
- * aleja un punto de su borde (`separacion` y el hueco), su ascenso hacia arriba, la mitad de su texto a la escala
- * máxima (alto aproximado de 0,6 veces el tamaño de letra hacia arriba y abajo, y 1,8 hacia los lados, para «+12,5»)
- * y la amplitud del temblor.
+ * Trayecto de un punto viajero en pantalla: nace en el centro de su celda `(x, y)` (en unidades de celda) con el tamaño
+ * de los puntos flotantes (por su escala de oleada) y llega al centro de la barra del medidor con un tamaño de letra
+ * igual a `tamanoLlegada` veces el alto de la barra, para entrar en su fila sin tocar la etiqueta de cadena, que va en
+ * la fila de arriba. `avance` (de 0 a 1, ya con su curva) interpola la posición y el tamaño.
  */
-export function zonaPopups(d: Disposicion, tema: Tema = TEMA, temblorCeldas = 0.06): Rect {
+export function trayectoPunto(
+  tablero: Disposicion,
+  indicadores: DisposicionIndicadores,
+  celda: Punto,
+  escala: number,
+  avance: number,
+  tema: Tema = TEMA,
+): PosicionPunto {
   const p = tema.animacion.popups;
-  const paso = d.celda + d.hueco;
-  const letra = d.celda * p.tamano * p.escalaMaxima;
-  const fuera = p.separacion * paso + d.hueco / 2 + temblorCeldas * paso;
-  const lados = fuera + 1.8 * letra;
-  const arriba = fuera + p.ascenso * paso + 0.6 * letra;
-  const abajo = fuera + 0.6 * letra;
-  const t = d.tablero;
-  return { x: t.x - lados, y: t.y - arriba, ancho: t.ancho + 2 * lados, alto: t.alto + arriba + abajo };
+  const paso = tablero.celda + tablero.hueco;
+  const origen = { x: tablero.tablero.x + tablero.celda / 2 + celda.x * paso, y: tablero.tablero.y + tablero.celda / 2 + celda.y * paso };
+  const b = indicadores.barra;
+  const destino = { x: b.x + b.ancho / 2, y: b.y + b.alto / 2 };
+  const u = Math.min(1, Math.max(0, Number.isFinite(avance) ? avance : 0));
+  const inicial = tablero.celda * p.tamano * escala;
+  const final = b.alto * p.tamanoLlegada;
+  return {
+    x: origen.x + (destino.x - origen.x) * u,
+    y: origen.y + (destino.y - origen.y) * u,
+    tamano: inicial + (final - inicial) * u,
+  };
+}
+
+/**
+ * Rectángulo aproximado que ocupa el texto de un punto viajero en una posición: alto de 1,2 veces su tamaño de letra y
+ * ancho de 3,6 veces (para «+12,5»), centrados en la posición.
+ */
+export function cajaPunto(p: PosicionPunto): Rect {
+  return { x: p.x - 1.8 * p.tamano, y: p.y - 0.6 * p.tamano, ancho: 3.6 * p.tamano, alto: 1.2 * p.tamano };
 }

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { CONFIG_INICIAL, CURVA_PARTIDA } from '@pila/core';
 import type { Config } from '@pila/core';
-import { construirCascada, muestrear, valorGranoFuera } from '../src/cascada.ts';
+import { MODO_NORMAL, construirCascada, modoGuiado, muestrear, valorGranoFuera } from '../src/cascada.ts';
 import type { Cascada, PasoOleada } from '../src/cascada.ts';
-import { disponer, disponerAyuda, disponerIndicadores, disponerNarracion, zonaPopups } from '../src/disposicion.ts';
+import { cajaPunto, disponer, disponerAyuda, disponerIndicadores, disponerNarracion, trayectoPunto } from '../src/disposicion.ts';
 import { CASCADA, GUIA, guiaActiva, leerParametros } from '../src/parametros.ts';
 import { CLAVE_AYUDA_VISTA, CLAVE_CASCADAS_VISTAS, crearPreferencias, leerContador } from '../src/preferencias.ts';
 import type { Almacen } from '../src/almacenamiento.ts';
@@ -14,7 +14,7 @@ import { jugar } from './bot.ts';
 import type { Tirada } from './bot.ts';
 
 describe('panel «Cómo se juega»', () => {
-  it('con CONFIG_INICIAL: cinco frases con los valores de la ronda 1', () => {
+  it('con CONFIG_INICIAL: seis frases con los valores de la ronda 1', () => {
     expect(describirAyuda(CONFIG_INICIAL)).toEqual({
       titulo: 'Cómo se juega',
       lineas: [
@@ -23,6 +23,7 @@ describe('panel «Cómo se juega»', () => {
         'Los granos que caen fuera de la rejilla suman puntos: 1 cada uno en la primera oleada.',
         'Si una vecina llega a 4, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ×1, ×1,5, ×2…',
         'Ganas la ronda si al terminar una tirada llevas 50 puntos o más. Tienes 5 tiradas.',
+        'Pulsa R para ver otra vez la última cascada, más despacio.',
       ],
       cierre: 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
     });
@@ -76,7 +77,7 @@ describe('frases de la narración', () => {
 
 function cascadaDe(t: Tirada, guiada: boolean): Cascada {
   const { lado, umbral, multiplicadorPorOleada } = t.antes.config;
-  const r = construirCascada(t.antes.celdas, t.eventos, lado, umbral, multiplicadorPorOleada, TEMA, CASCADA, guiada);
+  const r = construirCascada(t.antes.celdas, t.eventos, lado, umbral, multiplicadorPorOleada, TEMA, CASCADA, guiada ? modoGuiado() : MODO_NORMAL);
   if (!r.ok) throw new Error(`cascada inválida: ${r.error.motivo}`);
   return r.valor;
 }
@@ -169,9 +170,9 @@ describe('cascadas guiadas', () => {
   });
 
   it('una cascada sin oleadas (solo adiciones) no tiene narración aunque vaya guiada', () => {
-    const r = construirCascada([[0, 0], [0, 0]], [{ tipo: 'AdicionAplicada', x: 0, y: 0, cantidad: 2 }], 2, 4, 50, TEMA, CASCADA, true);
+    const r = construirCascada([[0, 0], [0, 0]], [{ tipo: 'AdicionAplicada', x: 0, y: 0, cantidad: 2 }], 2, 4, 50, TEMA, CASCADA, modoGuiado());
     expect(r.ok && r.valor.narraciones).toEqual([]);
-    expect(r.ok && r.valor.guiada).toBe(true);
+    expect(r.ok && r.valor.narrada).toBe(true);
   });
 });
 
@@ -274,26 +275,48 @@ const VENTANAS = [
 ] as const;
 
 describe('disposición de la ayuda y de la narración', () => {
-  it.each(VENTANAS)('ventana %i×%i: la narración no toca el tablero, la zona de los puntos flotantes (con temblor) ni la etiqueta, con lados 3 a 6', (ancho, alto) => {
+  it.each(VENTANAS)('ventana %i×%i: la narración (y el aviso de R, en la misma línea) no toca el tablero ni la etiqueta, con lados 3 a 6', (ancho, alto) => {
     const narracion = disponerNarracion({ ancho, alto });
     expect(narracion.ancho).toBeGreaterThan(0);
     expect(narracion.alto).toBeGreaterThan(0);
     const { etiqueta } = disponerIndicadores({ ancho, alto });
     expect(solapan(narracion, etiqueta)).toBe(false);
+    for (const lado of [3, 4, 5, 6]) expect(solapan(narracion, disponer(ancho, alto, lado).tablero)).toBe(false);
+  });
+
+  it.each(VENTANAS)('ventana %i×%i: los puntos viajeros, desde cualquier celda y a cualquier escala, no chocan con la etiqueta ni con la narración en todo su trayecto (lados 3 a 6)', (ancho, alto) => {
+    const indicadores = disponerIndicadores({ ancho, alto });
+    const narracion = disponerNarracion({ ancho, alto });
     for (const lado of [3, 4, 5, 6]) {
       const d = disponer(ancho, alto, lado);
-      expect(solapan(narracion, d.tablero)).toBe(false);
-      expect(solapan(narracion, zonaPopups(d, TEMA, CASCADA.temblor.amplitud))).toBe(false);
+      for (let y = 0; y < lado; y++) {
+        for (let x = 0; x < lado; x++) {
+          for (const escala of [1, TEMA.animacion.popups.escalaMaxima]) {
+            for (let i = 0; i <= 50; i++) {
+              const caja = cajaPunto(trayectoPunto(d, indicadores, { x, y }, escala, i / 50));
+              expect(solapan(caja, indicadores.etiqueta)).toBe(false);
+              expect(solapan(caja, narracion)).toBe(false);
+            }
+          }
+        }
+      }
     }
   });
 
-  it('la zona de los puntos flotantes contiene el tablero y los puntos de cualquier borde', () => {
-    const d = disponer(1280, 720, 3);
-    const z = zonaPopups(d);
-    expect(z.x).toBeLessThan(d.tablero.x);
-    expect(z.y).toBeLessThan(d.tablero.y);
-    expect(z.x + z.ancho).toBeGreaterThan(d.tablero.x + d.tablero.ancho);
-    expect(z.y + z.alto).toBeGreaterThan(d.tablero.y + d.tablero.alto);
+  it('el punto viajero nace en el centro de su celda con el tamaño de su escala y llega al centro de la barra del medidor', () => {
+    const d = disponer(1280, 720, 4);
+    const indicadores = disponerIndicadores({ ancho: 1280, alto: 720 });
+    const paso = d.celda + d.hueco;
+    const inicio = trayectoPunto(d, indicadores, { x: 2, y: 3 }, 1.5, 0);
+    expect(inicio.x).toBeCloseTo(d.tablero.x + d.celda / 2 + 2 * paso, 9);
+    expect(inicio.y).toBeCloseTo(d.tablero.y + d.celda / 2 + 3 * paso, 9);
+    expect(inicio.tamano).toBeCloseTo(d.celda * TEMA.animacion.popups.tamano * 1.5, 9);
+    const fin = trayectoPunto(d, indicadores, { x: 2, y: 3 }, 1.5, 1);
+    const b = indicadores.barra;
+    expect(fin.x).toBeCloseTo(b.x + b.ancho / 2, 9);
+    expect(fin.y).toBeCloseTo(b.y + b.alto / 2, 9);
+    expect(fin.tamano).toBeCloseTo(b.alto * TEMA.animacion.popups.tamanoLlegada, 9);
+    expect(trayectoPunto(d, indicadores, { x: 2, y: 3 }, 1.5, Number.NaN)).toEqual(inicio);
   });
 
   it.each(VENTANAS)('ventana %i×%i: el botón «?» es un cuadrado en la esquina superior derecha, sin tocar el ritmo', (ancho, alto) => {

@@ -12,7 +12,16 @@ import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
 import { partidaTerminada, resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
-import { cerrarRegistro, marcarPidioOtra, seguimientoNuevo, seguirConfirmacion, seguirDeshacer } from './registro.ts';
+import {
+  cerrarRegistro,
+  excluirTiempo,
+  marcarPidioOtra,
+  seguimientoNuevo,
+  seguirAyuda,
+  seguirConfirmacion,
+  seguirDeshacer,
+  seguirRepeticion,
+} from './registro.ts';
 import type { RegistroRonda, Seguimiento } from './registro.ts';
 import { empezarJuego, rondaJuegoDePartida } from './rondas.ts';
 import type { RondaJuego } from './rondas.ts';
@@ -88,6 +97,14 @@ export type Juego = {
    * colocados no enseñan ninguna explosión.
    */
   readonly alTerminarCascada: (conOleadas: boolean) => void;
+  /**
+   * Empieza una repetición de la última cascada: cuenta en las repeticiones de la ronda y su tiempo, hasta
+   * `alFinRepeticion`, no cuenta para la duración de la ronda. No toca nada más: ni el estado, ni la sesión, ni la guía.
+   */
+  readonly alRepetir: () => void;
+  readonly alFinRepeticion: () => void;
+  /** La persona abrió el panel de ayuda (tecla o botón); la apertura automática de la primera visita ya la cuenta `iniciar`. */
+  readonly alAbrirAyuda: () => void;
   readonly alConfirmar: (eventos: readonly Evento[]) => void;
   readonly alDeshacer: () => void;
   /** La ronda en curso terminó (tras su última cascada), con su estado final. */
@@ -152,6 +169,25 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
   const nuevoSeguimiento = (r: RondaJuego): Seguimiento =>
     seguimientoNuevo({ semilla: r.semilla, lado: r.ui.estado.config.lado, inicioMs: entorno.ahoraMs() });
   let seguimiento = nuevoSeguimiento(actual);
+  /** Si la ronda en curso ya cerró su registro (su fin se está mostrando). */
+  let cerrada = false;
+  /** Instante en que empezó la repetición en curso, o `null`. */
+  let repitiendoDesde: number | null = null;
+
+  /**
+   * Cuenta una repetición o una apertura de la ayuda en la ronda en curso: en su seguimiento mientras se juega o, si su
+   * registro ya está cerrado (en la pantalla de fin), en ese registro, que se vuelve a guardar.
+   */
+  const contar = (campo: 'repeticiones' | 'ayudaAbierta'): void => {
+    if (!cerrada) {
+      seguimiento = campo === 'repeticiones' ? seguirRepeticion(seguimiento) : seguirAyuda(seguimiento);
+      return;
+    }
+    const ultima = registros.at(-1);
+    if (ultima === undefined || ultima.sesion !== sesion || ultima.indice !== numero) return;
+    registros = [...registros.slice(0, -1), { ...ultima, [campo]: ultima[campo] + 1 }];
+    persistir();
+  };
 
   const infoSesion = (): InfoSesion => {
     const deLaSesion = registros.filter((r) => r.sesion === sesion);
@@ -185,12 +221,26 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         if (!preferencias.ayudaVista()) {
           escena.abrirAyuda();
           preferencias.marcarAyudaVista();
+          contar('ayudaAbierta');
         }
         if (!leidos.ok) avisar(describirError(leidos.error));
       },
       guiaActiva: () => guiaActiva(parametros.guia, preferencias.cascadasVistas()),
       alTerminarCascada: (conOleadas) => {
         if (conOleadas) preferencias.contarCascada();
+      },
+      alRepetir: () => {
+        repitiendoDesde = entorno.ahoraMs();
+        contar('repeticiones');
+      },
+      alFinRepeticion: () => {
+        if (repitiendoDesde === null) return;
+        // Si la ronda sigue en juego, el tiempo de la repetición no cuenta para su duración.
+        if (!cerrada) seguimiento = excluirTiempo(seguimiento, entorno.ahoraMs() - repitiendoDesde);
+        repitiendoDesde = null;
+      },
+      alAbrirAyuda: () => {
+        contar('ayudaAbierta');
       },
       alConfirmar: (eventos) => {
         seguimiento = seguirConfirmacion(seguimiento, eventos);
@@ -209,6 +259,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
           contexto: partida === null ? { modo: 'practica' } : { modo: 'partida', partida: numeroPartida, ronda: partida.ronda },
         });
         if (registro === null) return;
+        cerrada = true;
         registros = [...registros, registro];
         persistir();
         // La partida avanza con el resultado: rondaGanada (se puede seguir), ganada o perdida.
@@ -248,6 +299,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         if (semillaNueva !== null) entorno.cambiarSemilla(semillaNueva);
         actual = siguiente.valor;
         numero++;
+        cerrada = false;
         seguimiento = nuevoSeguimiento(actual);
         mostrar();
       },

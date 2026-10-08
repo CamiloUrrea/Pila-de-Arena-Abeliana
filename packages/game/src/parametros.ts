@@ -3,6 +3,7 @@
 // `leerParametros` depende solo de sus argumentos.
 import { CURVA_PARTIDA } from '@pila/core';
 import { RITMOS, RITMO_POR_DEFECTO } from './ritmo.ts';
+import type { Curva } from './tema.ts';
 import { formatearPuntos } from './textos.ts';
 
 /** Lado por defecto: el de `CONFIG_INICIAL`. */
@@ -52,10 +53,12 @@ export type ParametrosCascada = {
    */
   readonly presupuestoOleadaMs: number;
   /**
-   * Vida de un punto flotante desde que su grano sale del tablero. Más alta: se leen mejor, pero se acumulan. No debe
-   * pasar de la duración mínima de una oleada (anticipación, vuelo y pausa), para que la reserva de textos alcance.
+   * Puntos que viajan al medidor (T3.8b): por cada derrumbe, los granos que salen del tablero se agrupan en un punto
+   * flotante con su suma, que aparece en la celda cuando terminan de salir, espera `esperaMs` y viaja hasta el medidor
+   * en `viajeMs` con la curva `curva`; la puntuación sube cuando llega. Más espera: se lee mejor dónde nace; más
+   * viaje: se sigue mejor, pero la cascada acaba más tarde y hay más puntos a la vez.
    */
-  readonly vidaPopupMs: number;
+  readonly puntosViajeros: { readonly esperaMs: number; readonly viajeMs: number; readonly curva: Curva };
   /**
    * Período del pulso de una celda que alcanza el umbral durante la cascada. Más bajo: parpadeo más rápido y
    * nervioso; más alto: más calmado, pero se nota menos.
@@ -89,7 +92,7 @@ export const CASCADA: ParametrosCascada = {
   escalaAnticipacion: 0.08,
   pausaEntreOleadasMs: 160,
   presupuestoOleadaMs: 2400,
-  vidaPopupMs: 650,
+  puntosViajeros: { esperaMs: 200, viajeMs: 450, curva: 'entradaSalidaCuadratica' },
   periodoInestableMs: 500,
   factorAcelerar: 4,
   temblor: { umbralDerrumbes: 6, amplitud: 0.06, duracionMs: 260, frecuenciaHz: 28 },
@@ -115,6 +118,17 @@ export type ParametrosGuia = {
   /** Lo que se ve la última frase. Más alto: da tiempo a leerla aunque la cascada sea corta. */
   readonly narracionFinalMs: number;
 };
+
+/** Repetición de la última cascada (tecla R, T3.8b): siempre narrada y a cámara lenta. */
+export type ParametrosRepeticion = {
+  /**
+   * Factor de ritmo de la repetición (0,5: la mitad de rápido, el doble de larga). Se combina con `?ritmo=`, con Espacio
+   * y con la aceleración por oleada. Más bajo: más fácil de seguir, pero más larga.
+   */
+  readonly factorRitmo: number;
+};
+
+export const REPETICION: ParametrosRepeticion = { factorRitmo: 0.5 };
 
 export const GUIA: ParametrosGuia = { cascadas: 3, factorRitmo: 0.6, narracionMinimaMs: 1400, narracionFinalMs: 2200 };
 

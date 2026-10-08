@@ -101,6 +101,9 @@ async function arrancar(): Promise<void> {
     alCopiar: () => void j.alCopiar(),
     guiaActiva: j.guiaActiva,
     alTerminarCascada: j.alTerminarCascada,
+    alRepetir: j.alRepetir,
+    alFinRepeticion: j.alFinRepeticion,
+    alAbrirAyuda: j.alAbrirAyuda,
   });
   j.iniciar();
 }

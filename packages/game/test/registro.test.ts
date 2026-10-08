@@ -7,6 +7,9 @@ import type { EstadoInterfaz } from '../src/controlador.ts';
 import {
   cerrarRegistro,
   esRegistro,
+  excluirTiempo,
+  seguirAyuda,
+  seguirRepeticion,
   idSesion,
   marcarPidioOtra,
   seguimientoNuevo,
@@ -80,10 +83,21 @@ describe('seguimiento de una ronda', () => {
   it('cerrarRegistro: todos los campos, con pidioOtra en false; null si la ronda no terminó', () => {
     const t = jugar(3, 2026, 1, 20).at(-1);
     if (t === undefined || t.despues.fase === 'colocando') throw new Error('la partida no terminó');
-    const s: Seguimiento = { semilla: 2026, lado: 3, inicioMs: 1000, tiradas: 5, oleadasMax: 4, avalanchaMax: 9, deshacer: 2 };
+    const s: Seguimiento = {
+      semilla: 2026,
+      lado: 3,
+      inicioMs: 1000,
+      tiradas: 5,
+      oleadasMax: 4,
+      avalanchaMax: 9,
+      deshacer: 2,
+      repeticiones: 3,
+      ayudaAbierta: 1,
+      excluidoMs: 1500,
+    };
     const r = cerrarRegistro(s, t.despues, datosCierre);
     expect(r).toEqual({
-      version: 2,
+      version: 3,
       sesion: 'abcd1234',
       jugador: 'Ana',
       indice: 1,
@@ -97,18 +111,37 @@ describe('seguimiento de una ronda', () => {
       oleadasMax: 4,
       avalanchaMax: 9,
       deshacer: 2,
-      duracionMs: 4000,
+      // 5000 − 1000, menos los 1500 de las repeticiones.
+      duracionMs: 2500,
       pidioOtra: false,
       fecha: '2026-10-06T12:00:00.000Z',
       partida: 2,
       rondaPartida: 3,
       modo: 'partida',
+      repeticiones: 3,
+      ayudaAbierta: 1,
     });
     expect(cerrarRegistro(s, t.antes, datosCierre)).toBeNull();
     // En modo práctica, sin partida ni ronda de partida.
     const practica = cerrarRegistro(s, t.despues, { ...datosCierre, contexto: { modo: 'practica' } });
     expect(practica).toMatchObject({ partida: null, rondaPartida: null, modo: 'practica' });
     expect(practica !== null && esRegistro(practica)).toBe(true);
+  });
+
+  it('repeticiones, aperturas de la ayuda y tiempo excluido se acumulan sin mutar el seguimiento', () => {
+    const inicial = congelar(seguimientoNuevo({ semilla: 1, lado: 3, inicioMs: 0 }));
+    expect(inicial).toMatchObject({ repeticiones: 0, ayudaAbierta: 0, excluidoMs: 0 });
+    const s = excluirTiempo(excluirTiempo(seguirAyuda(seguirRepeticion(seguirRepeticion(inicial))), 700), 300);
+    expect(s).toMatchObject({ repeticiones: 2, ayudaAbierta: 1, excluidoMs: 1000 });
+    for (const malo of [-5, Number.NaN, Number.POSITIVE_INFINITY, 0]) expect(excluirTiempo(inicial, malo)).toBe(inicial);
+    expect(inicial.repeticiones).toBe(0);
+  });
+
+  it('la duración nunca es negativa aunque el tiempo excluido supere al de la ronda', () => {
+    const t = jugar(3, 2026, 1, 20).at(-1);
+    if (t === undefined || t.despues.fase === 'colocando') throw new Error('la partida no terminó');
+    const s = excluirTiempo(seguimientoNuevo({ semilla: 1, lado: 3, inicioMs: 1000 }), 999_999);
+    expect(cerrarRegistro(s, t.despues, datosCierre)?.duracionMs).toBe(0);
   });
 
   it('marcarPidioOtra devuelve una copia y no modifica el original', () => {

@@ -37,8 +37,8 @@ describe('accionDeTecla', () => {
     expect(tecla('Escape')).toEqual({ tipo: 'escape' });
   });
 
-  it.each(['r', 'R'])('«%s» continúa (otra ronda, siguiente ronda o nueva partida, según la fase)', (t) => {
-    expect(tecla(t)).toEqual({ tipo: 'continuar' });
+  it.each(['r', 'R'])('«%s» pide ver otra vez la última cascada', (t) => {
+    expect(tecla(t)).toEqual({ tipo: 'repetir' });
   });
 
   it('Intro acepta; su repetición automática (tecla mantenida) no hace nada', () => {

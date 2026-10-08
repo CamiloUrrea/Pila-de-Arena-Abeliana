@@ -2,13 +2,16 @@
 // inmutable; el reloj, la fecha y el identificador de sesión los pone quien llama (`main.ts`).
 import type { Estado, Evento } from '@pila/core';
 
-/** Versión del formato de `RegistroRonda`. La 1 (T3.5b) no tenía partida, ronda de la partida ni modo. */
-export const VERSION_REGISTRO = 2;
+/**
+ * Versión del formato de `RegistroRonda`. La 1 (T3.5b) no tenía partida, ronda de la partida ni modo (T3.7); la 2 no
+ * tenía repeticiones ni aperturas de la ayuda (T3.8b).
+ */
+export const VERSION_REGISTRO = 3;
 
 /** Cómo se jugó la ronda: dentro de una partida o suelta, en modo práctica (`?lado=`). */
 export type ModoRegistro = 'partida' | 'practica';
 
-/** Una ronda jugada (versión 2). Puntos y meta en centésimas. */
+/** Una ronda jugada (versión 3). Puntos y meta en centésimas. */
 export type RegistroRonda = {
   readonly version: typeof VERSION_REGISTRO;
   /** Identificador de la sesión: la página abierta en la que se jugó. */
@@ -44,6 +47,13 @@ export type RegistroRonda = {
   /** Número de la ronda dentro de su partida (1 a 8); `null` en modo práctica. */
   readonly rondaPartida: number | null;
   readonly modo: ModoRegistro;
+  /** Cuántas veces se vio otra vez la última cascada (tecla R) durante la ronda, también en su pantalla de fin. */
+  readonly repeticiones: number;
+  /**
+   * Cuántas veces se abrió el panel de ayuda durante la ronda (también en su pantalla de fin), contando la apertura
+   * automática de la primera visita.
+   */
+  readonly ayudaAbierta: number;
 };
 
 /** Dónde se jugó la ronda: en la partida `partida` como su ronda `ronda`, o en modo práctica. */
@@ -60,10 +70,14 @@ export type Seguimiento = {
   readonly oleadasMax: number;
   readonly avalanchaMax: number;
   readonly deshacer: number;
+  readonly repeticiones: number;
+  readonly ayudaAbierta: number;
+  /** Tiempo que no cuenta para la duración de la ronda: el de las repeticiones. */
+  readonly excluidoMs: number;
 };
 
 export function seguimientoNuevo({ semilla, lado, inicioMs }: { semilla: number; lado: number; inicioMs: number }): Seguimiento {
-  return { semilla, lado, inicioMs, tiradas: 0, oleadasMax: 0, avalanchaMax: 0, deshacer: 0 };
+  return { semilla, lado, inicioMs, tiradas: 0, oleadasMax: 0, avalanchaMax: 0, deshacer: 0, repeticiones: 0, ayudaAbierta: 0, excluidoMs: 0 };
 }
 
 /**
@@ -88,6 +102,21 @@ export function seguirConfirmacion(s: Seguimiento, eventos: readonly Evento[]): 
 
 export function seguirDeshacer(s: Seguimiento): Seguimiento {
   return { ...s, deshacer: s.deshacer + 1 };
+}
+
+/** Cuenta una repetición de la última cascada. */
+export function seguirRepeticion(s: Seguimiento): Seguimiento {
+  return { ...s, repeticiones: s.repeticiones + 1 };
+}
+
+/** Cuenta una apertura del panel de ayuda. */
+export function seguirAyuda(s: Seguimiento): Seguimiento {
+  return { ...s, ayudaAbierta: s.ayudaAbierta + 1 };
+}
+
+/** Descuenta de la duración de la ronda `ms` milisegundos (los de una repetición); un valor no válido no cuenta. */
+export function excluirTiempo(s: Seguimiento, ms: number): Seguimiento {
+  return Number.isFinite(ms) && ms > 0 ? { ...s, excluidoMs: s.excluidoMs + ms } : s;
 }
 
 /**
@@ -122,12 +151,14 @@ export function cerrarRegistro(
     oleadasMax: s.oleadasMax,
     avalanchaMax: s.avalanchaMax,
     deshacer: s.deshacer,
-    duracionMs: Math.max(0, datos.finMs - s.inicioMs),
+    duracionMs: Math.max(0, datos.finMs - s.inicioMs - s.excluidoMs),
     pidioOtra: false,
     fecha: datos.fecha,
     partida: datos.contexto.modo === 'partida' ? datos.contexto.partida : null,
     rondaPartida: datos.contexto.modo === 'partida' ? datos.contexto.ronda : null,
     modo: datos.contexto.modo,
+    repeticiones: s.repeticiones,
+    ayudaAbierta: s.ayudaAbierta,
   };
 }
 
@@ -175,19 +206,24 @@ export function esRegistro(x: unknown): x is RegistroRonda {
   if (typeof x !== 'object' || x === null) return false;
   const r = x as Record<string, unknown>;
   if (r['version'] !== VERSION_REGISTRO || !camposComunes(r)) return false;
+  if (!esEntero(r['repeticiones']) || !esEntero(r['ayudaAbierta'])) return false;
   if (r['modo'] === 'partida') return esEntero(r['partida'], 1) && esEntero(r['rondaPartida'], 1);
   return r['modo'] === 'practica' && r['partida'] === null && r['rondaPartida'] === null;
 }
 
 /**
- * Lee un registro guardado de cualquier versión conocida: uno de la versión 2 tal cual y uno de la versión 1 (de antes
- * de las partidas) como una ronda de práctica, sin partida. Un valor mal formado da `null`.
+ * Lee un registro guardado de cualquier versión conocida: uno de la versión 3 tal cual; uno de la 2 con 0 repeticiones y
+ * 0 aperturas de la ayuda; y uno de la 1 (de antes de las partidas), además, como una ronda de práctica sin partida. Un
+ * valor mal formado da `null`.
  */
 export function leerRegistro(x: unknown): RegistroRonda | null {
   if (esRegistro(x)) return x;
   if (typeof x !== 'object' || x === null) return null;
   const r = x as Record<string, unknown>;
-  if (r['version'] !== 1 || !camposComunes(r)) return null;
-  const v2 = { ...r, version: VERSION_REGISTRO, partida: null, rondaPartida: null, modo: 'practica' };
-  return esRegistro(v2) ? v2 : null;
+  if (!camposComunes(r)) return null;
+  // Versión 1: una ronda de práctica sin partida. Versión 2: ya tenía partida, ronda y modo. A las dos les faltan las
+  // repeticiones y las aperturas de la ayuda, que no se contaban: 0.
+  const nuevos = { version: VERSION_REGISTRO, repeticiones: 0, ayudaAbierta: 0 };
+  const leido = r['version'] === 1 ? { ...r, ...nuevos, partida: null, rondaPartida: null, modo: 'practica' } : r['version'] === 2 ? { ...r, ...nuevos } : null;
+  return leido !== null && esRegistro(leido) ? leido : null;
 }

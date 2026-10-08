@@ -5,8 +5,8 @@
 // No usa azar ni reloj. Por la propiedad abeliana, el orden de los derrumbes dentro de una oleada no cambia su
 // resultado: la rejilla al terminar cada oleada es la del calendario paralelo del núcleo.
 import type { Direccion, Estado, Evento } from '@pila/core';
-import { CASCADA, GUIA } from './parametros.ts';
-import type { ParametrosCascada, ParametrosGuia } from './parametros.ts';
+import { CASCADA, GUIA, REPETICION } from './parametros.ts';
+import type { ParametrosCascada, ParametrosGuia, ParametrosRepeticion } from './parametros.ts';
 import { TEMA } from './tema.ts';
 import { formatearPuntos, textosNarracion } from './textos.ts';
 import type { Curva, Tema } from './tema.ts';
@@ -42,11 +42,43 @@ export type DerrumbeAnimado = {
 /** Un grano que sale del tablero desde la celda `(x, y)`, con los puntos que da. */
 export type GranoSaliente = Coordenada & { readonly direccion: Direccion; readonly puntos: number };
 
+/** Un grano que sale con su horario: en `llegada` termina su vuelo y sale del tablero. */
+export type SalidaAnimada = GranoSaliente & { readonly k: number; readonly llegada: number };
+
 /**
- * Un grano que sale con su horario: en `llegada` termina su vuelo, sus puntos suben al marcador y nace su punto
- * flotante, que vive `vida` milisegundos.
+ * Los granos que salen del tablero en un mismo derrumbe, agrupados en un punto flotante con la suma de sus puntos. Nace
+ * en la celda `(x, y)` en `salida` (cuando sus granos terminan de salir), espera hasta `inicioViaje`, viaja al medidor
+ * y llega en `llegada`: entonces sus puntos suben al marcador de la tirada y al medidor.
  */
-export type SalidaAnimada = GranoSaliente & { readonly k: number; readonly llegada: number; readonly vida: number };
+export type GrupoPuntos = Coordenada & {
+  readonly k: number;
+  /** Suma de los puntos de sus granos, en centésimas. */
+  readonly puntos: number;
+  /** Cuántos granos agrupa. */
+  readonly granos: number;
+  readonly salida: number;
+  readonly inicioViaje: number;
+  readonly llegada: number;
+};
+
+/**
+ * Cómo se reproduce una cascada: si va narrada (la guía de T3.8a y la repetición de T3.8b) y su factor de ritmo (todos
+ * sus tiempos se dividen por él: 0,5 dura el doble).
+ */
+export type ModoCascada = { readonly narrada: boolean; readonly factorRitmo: number };
+
+/** Una cascada normal: sin narrar y a su ritmo. */
+export const MODO_NORMAL: ModoCascada = { narrada: false, factorRitmo: 1 };
+
+/** Una de las primeras cascadas guiadas: narrada y a `GUIA.factorRitmo`. */
+export function modoGuiado(guia: ParametrosGuia = GUIA): ModoCascada {
+  return { narrada: true, factorRitmo: guia.factorRitmo };
+}
+
+/** La repetición de la última cascada: siempre narrada y a cámara lenta (`REPETICION.factorRitmo`). */
+export function modoRepeticion(repeticion: ParametrosRepeticion = REPETICION): ModoCascada {
+  return { narrada: true, factorRitmo: repeticion.factorRitmo };
+}
 
 export type PasoAdicion = {
   readonly tipo: 'adicion';
@@ -86,6 +118,8 @@ export type PasoOleada = {
   readonly granosFuera: readonly GranoSaliente[];
   /** Los mismos granos con su horario, en el orden de la animación. */
   readonly salidas: readonly SalidaAnimada[];
+  /** Los granos que salen agrupados por derrumbe, en el orden de la animación. */
+  readonly grupos: readonly GrupoPuntos[];
   /** Centésimas ganadas en la oleada (`OleadaTerminada.puntosGanados`). */
   readonly puntosGanados: number;
 };
@@ -118,9 +152,11 @@ export type Cascada = {
   readonly temblores: readonly Temblor[];
   /** Período del pulso de las celdas que alcanzan el umbral durante la cascada. */
   readonly periodoInestable: number;
-  /** Si es una cascada guiada (más lenta y narrada). */
-  readonly guiada: boolean;
-  /** Frases de la narración de una cascada guiada, en orden y sin solaparse; vacía si no va guiada. */
+  /** Si va narrada (una cascada guiada o una repetición). */
+  readonly narrada: boolean;
+  /** El factor de ritmo con el que se construyó (1 en una cascada normal). */
+  readonly factorRitmo: number;
+  /** Frases de la narración, en orden y sin solaparse; vacía si no va narrada. */
   readonly narraciones: readonly Narracion[];
 };
 
@@ -206,8 +242,8 @@ const copiar = (celdas: Celdas): number[][] => celdas.map((fila) => [...fila]);
  * las adiciones de `AdicionAplicada` y, por oleada, que cada celda de `OleadaIniciada` pierde 4 y envía 1 en cada
  * dirección. Cada `GranoFuera` debe valer `100 + multiplicadorPorOleada × (k − 1)` y los totales de
  * `OleadaTerminada` y `TiradaResuelta` deben cuadrar. Los tiempos de cada oleada salen de `parametros` por
- * `factorAceleracion(k)`. Con `guiada`, todos los tiempos (también la adición) se dividen además por
- * `guia.factorRitmo` y se añade la narración (`narrar`). Si los eventos son incoherentes devuelve `CascadaInvalida`.
+ * `factorAceleracion(k)`. Todos los tiempos (también la adición) se dividen además por `modo.factorRitmo`, y con
+ * `modo.narrada` se añade la narración (`narrar`). Si los eventos son incoherentes devuelve `CascadaInvalida`.
  * Nunca lanza ni muta la entrada.
  */
 export function construirCascada(
@@ -218,7 +254,7 @@ export function construirCascada(
   multiplicadorPorOleada: number,
   tema: Tema = TEMA,
   parametros: ParametrosCascada = CASCADA,
-  guiada = false,
+  modo: ModoCascada = MODO_NORMAL,
   guia: ParametrosGuia = GUIA,
 ): R<Cascada> {
   if (!Number.isInteger(lado) || lado < 1) return invalida(`lado no válido: ${lado}`);
@@ -232,8 +268,8 @@ export function construirCascada(
     Number.isInteger(c.x) && Number.isInteger(c.y) && c.x >= 0 && c.x < lado && c.y >= 0 && c.y < lado;
   const pasos: Paso[] = [];
   const temblores: Temblor[] = [];
-  // Una cascada guiada va más lenta: todos sus tiempos se estiran por igual.
-  const escala = guiada ? 1 / guia.factorRitmo : 1;
+  // Una cascada guiada o una repetición van más lentas: todos sus tiempos se estiran por igual.
+  const escala = 1 / modo.factorRitmo;
   let rejilla = copiar(celdasAntes);
   /** Instante en que empieza el paso siguiente. */
   let reloj = 0;
@@ -288,7 +324,8 @@ export function construirCascada(
     const paso = temporizarOleada(rejilla, oleada.valor, k, reloj, factorAceleracion(k, tema) * escala, parametros);
     pasos.push(paso);
     reloj = paso.inicio + paso.duracion;
-    for (const s of paso.salidas) finColas = Math.max(finColas, s.llegada + s.vida);
+    // La cascada no termina hasta que llega al medidor el último punto.
+    for (const g of paso.grupos) finColas = Math.max(finColas, g.llegada);
     const { temblor } = parametros;
     if (paso.derrumbes.length >= temblor.umbralDerrumbes) {
       const t: Temblor = {
@@ -306,7 +343,7 @@ export function construirCascada(
 
   const inestable = rejilla.flatMap((fila, y) => fila.flatMap((v, x) => (v >= umbral ? [`(${x}, ${y})`] : [])));
   if (inestable.length > 0) return invalida(`la cascada termina con celdas inestables: ${inestable.join(', ')}`);
-  const narraciones = guiada ? narrar(pasos, umbral, multiplicadorPorOleada, guia) : [];
+  const narraciones = modo.narrada ? narrar(pasos, umbral, multiplicadorPorOleada, guia) : [];
   for (const n of narraciones) finColas = Math.max(finColas, n.fin);
   return {
     ok: true,
@@ -320,7 +357,8 @@ export function construirCascada(
       puntosGanados,
       temblores,
       periodoInestable: parametros.periodoInestableMs,
-      guiada,
+      narrada: modo.narrada,
+      factorRitmo: modo.factorRitmo,
       narraciones,
     },
   };
@@ -373,20 +411,25 @@ function temporizarOleada(
   for (const m of oleada.movimientos) porCelda.set(clave(m.desde), [...(porCelda.get(clave(m.desde)) ?? []), m]);
   const puntosDe = new Map(oleada.granosFuera.map((g) => [`${clave(g)},${g.direccion}`, g.puntos]));
   const salidas: SalidaAnimada[] = [];
+  const grupos: GrupoPuntos[] = [];
+  const { esperaMs, viajeMs } = parametros.puntosViajeros;
   const derrumbes = orden.map((celda, j): DerrumbeAnimado => {
     const t = finAnticipacion + j * intervalo;
     const vuelos = (porCelda.get(clave(celda)) ?? []).map((m): Vuelo => ({ ...m, salida: t, llegada: t + vuelo }));
+    let puntos = 0;
+    let granos = 0;
     for (const v of vuelos) {
       if (!v.fuera) continue;
-      salidas.push({
-        x: celda.x,
-        y: celda.y,
-        direccion: v.direccion,
-        puntos: puntosDe.get(`${clave(celda)},${v.direccion}`) ?? 0,
-        k,
-        llegada: v.llegada,
-        vida: parametros.vidaPopupMs * factor,
-      });
+      const valor = puntosDe.get(`${clave(celda)},${v.direccion}`) ?? 0;
+      salidas.push({ x: celda.x, y: celda.y, direccion: v.direccion, puntos: valor, k, llegada: v.llegada });
+      puntos += valor;
+      granos++;
+    }
+    // Los granos que salen de este derrumbe forman un solo punto, que nace cuando terminan de salir.
+    if (granos > 0) {
+      const salida = t + vuelo;
+      const inicioViaje = salida + esperaMs * factor;
+      grupos.push({ x: celda.x, y: celda.y, k, puntos, granos, salida, inicioViaje, llegada: inicioViaje + viajeMs * factor });
     }
     return { celda, inicio: t, impacto: parametros.pulsoImpactoMs * factor, vuelos };
   });
@@ -407,8 +450,37 @@ function temporizarOleada(
     derrumbes,
     granosFuera: oleada.granosFuera,
     salidas,
+    grupos,
     puntosGanados: oleada.puntosGanados,
   };
+}
+
+/** Celdas del perímetro de una rejilla de lado `lado`: las únicas desde las que puede salir un grano. */
+function perimetro(lado: number): number {
+  return lado <= 1 ? Math.max(0, lado) : 4 * lado - 4;
+}
+
+/**
+ * Cota del número de puntos viajeros vivos a la vez en una rejilla de lado `lado`. En una oleada nace como mucho un
+ * grupo por celda del perímetro (cada celda cae una vez por oleada). Un grupo vive `espera + viaje` (por el factor de
+ * su oleada); como la oleada siguiente dura al menos `anticipación + vuelo + pausa` por su factor y cada factor es al
+ * menos `razon` veces el anterior, solo pueden coincidir los grupos de `m` oleadas seguidas, con `m` el menor número
+ * para el que el hueco hasta la oleada `m` supera esa vida. La cota es `m × perímetro`. No depende del factor de ritmo
+ * (guía o repetición), que estira todos los tiempos por igual.
+ */
+export function cotaPuntosVivos(lado: number, parametros: ParametrosCascada = CASCADA, tema: Tema = TEMA): number {
+  const { anticipacionMs: a, vueloGranoMs: v, pausaEntreOleadasMs: p } = parametros;
+  const vida = parametros.puntosViajeros.esperaMs + parametros.puntosViajeros.viajeMs;
+  const r = tema.animacion.aceleracion.razon;
+  // Tras la última llegada de la oleada k quedan su pausa, las oleadas intermedias enteras y la anticipación y el
+  // vuelo de la primera de la oleada k + m: todo con factores que bajan, como mucho, en la razón `r` por oleada.
+  let m = 1;
+  let hueco = p;
+  for (; m < 1000; m++) {
+    if (hueco + (a + v) * r ** m >= vida) break;
+    hueco += (a + v + p) * r ** m;
+  }
+  return m * perimetro(lado);
 }
 
 type Oleada = {
@@ -517,15 +589,19 @@ function reconstruirOleada(
 /** Grano en vuelo en un cuadro: posición en unidades de celda (el centro de la celda `(x, y)` es `(x, y)`). */
 export type GranoEnVuelo = { readonly x: number; readonly y: number; readonly fuera: boolean; readonly opacidad: number };
 
-/** Punto flotante de un grano que sale: posición en unidades de celda, junto al borde por el que sale. */
+/**
+ * Punto viajero: los puntos de un derrumbe camino del medidor. `x` e `y` son la celda donde nace, en unidades de celda;
+ * la posición en pantalla de cada instante la da `trayectoPunto` (en `disposicion.ts`) con `avance`.
+ */
 export type Popup = {
   readonly x: number;
   readonly y: number;
-  /** «+1», «+1,5»…: los puntos del grano con `formatearPuntos`. */
+  /** «+3», «+4,5»…: la suma de los puntos de sus granos con `formatearPuntos`. */
   readonly texto: string;
-  /** Avance de su vida, de 0 a 1. */
+  /** Avance del viaje, de 0 (en la celda, también mientras espera) a 1 (en el medidor), sin curva. */
   readonly progreso: number;
-  readonly opacidad: number;
+  /** El avance con la curva de `puntosViajeros`: el que se usa para colocarlo. */
+  readonly avance: number;
   /** Crece con la oleada: `min(escalaMaxima, 1 + crecimientoPorOleada × (k − 1))`. */
   readonly escala: number;
 };
@@ -549,11 +625,11 @@ export type Cuadro = {
   readonly inestables: readonly (Coordenada & { readonly intensidad: number })[];
   /** Celdas que reciben granos, con el avance de su efecto de aparición entre 0 y 1. */
   readonly adiciones: readonly (Coordenada & { readonly progreso: number })[];
-  /** Un punto flotante por cada grano que salió y cuya vida no ha terminado. */
+  /** Un punto viajero por cada grupo que ha nacido y no ha llegado al medidor. */
   readonly popups: readonly Popup[];
   /** Oleada en curso; `null` fuera de las oleadas. */
   readonly etiqueta: Etiqueta | null;
-  /** Centésimas acumuladas en la tirada: suben con cada grano que sale, al terminar su vuelo. */
+  /** Centésimas acumuladas en la tirada: suben cuando cada punto viajero llega al medidor. */
   readonly puntosTirada: number;
   /** Desplazamiento del temblor de pantalla, en lados de celda (0 sin temblor). */
   readonly temblor: Coordenada;
@@ -588,17 +664,16 @@ const SIN_TEMBLOR: Coordenada = { x: 0, y: 0 };
  * duración total exactamente la final. Cada suceso (un derrumbe, una llegada) cuenta desde su instante inclusive, y
  * un instante en la frontera entre dos pasos pertenece al que empieza. Función pura y determinista.
  */
-export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA): Cuadro {
+export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, parametros: ParametrosCascada = CASCADA): Cuadro {
   const t = acotar(tMs, cascada.duracionTotal);
-  // Puntos y puntos flotantes: cada grano que sale suma al terminar su vuelo, en cualquier oleada ya empezada.
+  // Puntos viajeros: cada grupo nace cuando sus granos terminan de salir y suma al llegar al medidor.
   let puntosTirada = 0;
   const popups: Popup[] = [];
   for (const paso of cascada.pasos) {
     if (paso.tipo !== 'oleada' || paso.inicio > t) continue;
-    for (const s of paso.salidas) {
-      if (s.llegada > t) continue;
-      puntosTirada += s.puntos;
-      if (t < s.llegada + s.vida) popups.push(popupDe(s, (t - s.llegada) / s.vida, tema));
+    for (const g of paso.grupos) {
+      if (g.llegada <= t) puntosTirada += g.puntos;
+      else if (g.salida <= t) popups.push(popupDe(g, t, tema, parametros));
     }
   }
   if (t >= cascada.duracionTotal) {
@@ -734,22 +809,16 @@ export function escalaPopup(k: number, tema: Tema = TEMA): number {
   return Math.min(p.escalaMaxima, 1 + p.crecimientoPorOleada * (k - 1));
 }
 
-/**
- * Punto flotante de un grano que salió, a un avance `u` de su vida: junto al borde del tablero por el lado por el
- * que salió, subiendo poco a poco y desvaneciéndose en el último tramo.
- */
-function popupDe(s: SalidaAnimada, u: number, tema: Tema): Popup {
-  const p = tema.animacion.popups;
-  const opacidad = p.desvanecer > 0 && u > 1 - p.desvanecer ? (1 - u) / p.desvanecer : 1;
-  // El borde está a media celda del centro de la celda de origen; el punto se coloca algo más allá.
-  const distancia = 0.5 + p.separacion;
-  const v = VECTORES[s.direccion];
+/** Punto viajero de un grupo en el instante `t` (entre su salida y su llegada): quieto en su celda mientras espera. */
+function popupDe(g: GrupoPuntos, t: number, tema: Tema, parametros: ParametrosCascada): Popup {
+  const viaje = g.llegada - g.inicioViaje;
+  const u = t <= g.inicioViaje || viaje <= 0 ? 0 : Math.min(1, (t - g.inicioViaje) / viaje);
   return {
-    x: s.x + v.x * distancia,
-    y: s.y + v.y * distancia - p.ascenso * u,
-    texto: `+${formatearPuntos(s.puntos)}`,
+    x: g.x,
+    y: g.y,
+    texto: `+${formatearPuntos(g.puntos)}`,
     progreso: u,
-    opacidad,
-    escala: escalaPopup(s.k, tema),
+    avance: aplicarCurva(parametros.puntosViajeros.curva, u),
+    escala: escalaPopup(g.k, tema),
   };
 }

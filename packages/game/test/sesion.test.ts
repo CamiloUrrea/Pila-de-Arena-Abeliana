@@ -6,7 +6,7 @@ import { resumenSesion } from '../src/sesion.ts';
 /** Registro mínimo con un resultado y `pidioOtra`. */
 function registro(resultado: 'ganada' | 'perdida', pidioOtra = false, indice = 1): RegistroRonda {
   return {
-    version: 2,
+    version: 3,
     sesion: 's',
     jugador: null,
     indice,
@@ -26,6 +26,8 @@ function registro(resultado: 'ganada' | 'perdida', pidioOtra = false, indice = 1
     partida: null,
     rondaPartida: null,
     modo: 'practica',
+    repeticiones: 0,
+    ayudaAbierta: 0,
   };
 }
 

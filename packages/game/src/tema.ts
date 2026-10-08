@@ -159,7 +159,7 @@ export type Tema = {
      * `max(minimo, razon^(k − 1))`. La adición no se acelera.
      */
     readonly aceleracion: { readonly razon: number; readonly minimo: number };
-    /** Puntos flotantes, uno por grano que sale del tablero. */
+    /** Puntos viajeros: uno por derrumbe con granos que salen, del tablero al medidor (ver `trayectoPunto`). */
     readonly popups: {
       readonly relleno: number;
       readonly contorno: number;
@@ -167,15 +167,11 @@ export type Tema = {
       readonly grosorContorno: number;
       /** Tamaño del texto, como fracción del lado de la celda (antes de la escala por oleada). */
       readonly tamano: number;
-      /** Distancia al borde del tablero por el lado por el que sale el grano, en lados de celda. */
-      readonly separacion: number;
-      /** Lo que sube a lo largo de su vida, en lados de celda. */
-      readonly ascenso: number;
-      /** Último tramo de su vida, como fracción, en el que se desvanece. */
-      readonly desvanecer: number;
       /** Escala por oleada: `min(escalaMaxima, 1 + crecimientoPorOleada × (k − 1))`. */
       readonly crecimientoPorOleada: number;
       readonly escalaMaxima: number;
+      /** Tamaño de letra de un punto viajero al llegar al medidor, como fracción del alto de la barra. */
+      readonly tamanoLlegada: number;
     };
   };
   /** Banda superior: la etiqueta de cadena y el ritmo. Su disposición la da `disponerIndicadores`. */
@@ -322,11 +318,9 @@ export const TEMA: Tema = {
       contorno: 0x0a0420,
       grosorContorno: 0.18,
       tamano: 0.3,
-      separacion: 0.3,
-      ascenso: 0.5,
-      desvanecer: 0.4,
       crecimientoPorOleada: 0.15,
       escalaMaxima: 2,
+      tamanoLlegada: 1,
     },
   },
   bandaSuperior: {

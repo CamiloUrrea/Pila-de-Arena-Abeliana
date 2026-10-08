@@ -3,7 +3,7 @@
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
 import type { Estado, Evento, Resultado } from '@pila/core';
-import { construirCascada } from './cascada.ts';
+import { MODO_NORMAL, construirCascada, cotaPuntosVivos, modoGuiado } from './cascada.ts';
 import type { Cuadro, Etiqueta, Popup } from './cascada.ts';
 import {
   ciclar,
@@ -26,6 +26,7 @@ import {
   disponerNarracion,
   disponerPantalla,
   fichaEn,
+  trayectoPunto,
 } from './disposicion.ts';
 import type {
   Disposicion,
@@ -60,7 +61,18 @@ import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import type { ContextoFin, TextosAyuda, TextosFinDeRonda } from './textos.ts';
-import { TEXTOS, describirAyuda, describirError, describirFinDeRonda, describirGrano, formatearPuntos, lineasMazo } from './textos.ts';
+import {
+  TEXTOS,
+  describirAyuda,
+  describirError,
+  describirFinDeRonda,
+  describirGrano,
+  formatearPuntos,
+  lineaInformacion,
+  lineasMazo,
+} from './textos.ts';
+import { empezarRepeticion, repeticionDisponible, terminarRepeticion, ultimaCascada } from './repeticion.ts';
+import type { UltimaCascada } from './repeticion.ts';
 import { PATRONES_GRANOS, describirCeldas } from './vista.ts';
 import type { CeldaDescrita } from './vista.ts';
 
@@ -98,24 +110,37 @@ export type OpcionesEscena = {
   readonly alCopiar?: () => void;
   /** Si la cascada que va a empezar va guiada (más lenta y narrada); sin esta opción, nunca. */
   readonly guiaActiva?: () => boolean;
-  /** Se llama al terminar cada cascada, entera o saltada, diciendo si tuvo alguna oleada. */
+  /** Se llama al terminar cada cascada, entera o saltada, diciendo si tuvo alguna oleada (las repeticiones, no). */
   readonly alTerminarCascada?: (conOleadas: boolean) => void;
+  /** Se llama al empezar a ver otra vez la última cascada (tecla R) y al terminar o cancelar esa repetición. */
+  readonly alRepetir?: () => void;
+  readonly alFinRepeticion?: () => void;
+  /** Se llama cuando la persona abre la ayuda (tecla o botón); la apertura automática no la avisa. */
+  readonly alAbrirAyuda?: () => void;
 };
 
 /** Resumen de una partida sin registros, por si el fin se dibuja antes de que llegue el de verdad. */
 const RESUMEN_VACIO: ResumenPartida = { rondasSuperadas: 0, rondaAlcanzada: 0, puntosAcumulados: 0, avalanchaMax: 0 };
 
 /** Cascada en curso: el reproductor y el estado de interfaz que se muestra al terminar. */
-type Animacion = { readonly rep: Reproductor; readonly final: EstadoInterfaz };
+type Animacion = {
+  readonly rep: Reproductor;
+  /** El estado de interfaz que se muestra al terminar: el nuevo tras confirmar, o el real de antes en una repetición. */
+  readonly final: EstadoInterfaz;
+  /** Si es una repetición de la última cascada (solo visual). */
+  readonly repeticion: boolean;
+  /** La cascada de esta tirada como «última cascada», para poder repetirla cuando termine (`null` si no explotó nada). */
+  readonly candidata: UltimaCascada | null;
+};
 
 const manoCompleta = (estado: Estado): boolean => estado.mano.length > 0 && estado.mano.every((g) => g.celda !== null);
 
 /**
- * Máximo de puntos flotantes a la vez: los granos que salen en una oleada son como mucho uno por cada lado exterior
- * de las celdas del borde, `4 × lado`, y como la vida de un punto no pasa de la duración mínima de una oleada (lo
- * comprueba una prueba), a la vez solo hay puntos de dos oleadas seguidas. La reserva de textos nunca pasa de aquí.
+ * Máximo de puntos viajeros a la vez: la cota calculada `cotaPuntosVivos` para el lado máximo (un grupo por celda del
+ * perímetro y oleada, de las oleadas que pueden coincidir). Una prueba comprueba la cota con muchas partidas. La reserva
+ * de textos nunca pasa de aquí.
  */
-const MAXIMO_POPUPS = 2 * 4 * LADO_MAXIMO;
+const MAXIMO_POPUPS = cotaPuntosVivos(LADO_MAXIMO);
 
 /**
  * Crea la aplicación de PixiJS dentro de `contenedor`, ajustada a la ventana y a la densidad de píxeles, y atiende
@@ -171,6 +196,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const temblor = opciones.temblor ?? false;
   /** Si el panel «Cómo se juega» está abierto: tapa todo y detiene la cascada. */
   let ayudaAbierta = false;
+  /** La última cascada con alguna explosión, para verla otra vez con R; solo en memoria y solo de la ronda en curso. */
+  let ultima: UltimaCascada | null = null;
   let fin: DisposicionFinDeRonda | undefined;
   /** Puntos que muestra el relleno del medidor, suavizados hacia `puntosMostrados`. */
   let medidor = 0;
@@ -184,7 +211,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   /** La fase del flujo: la única fuente de verdad de qué entrada se acepta. */
   const fase = (): FaseFlujo | undefined =>
-    ui === undefined ? undefined : faseDeFlujo({ animando: animacion !== null, estado: ui.estado, partida, ayuda: ayudaAbierta });
+    ui === undefined ? undefined : faseDeFlujo({
+          animando: animacion !== null,
+          estado: ui.estado,
+          partida,
+          ayuda: ayudaAbierta,
+          repeticion: animacion?.repeticion ?? false,
+        });
 
   /** Puntos que debe mostrar el medidor: durante una cascada suben al terminar cada oleada. */
   const objetivoMedidor = (): number => {
@@ -213,20 +246,22 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       cuadro !== null && acelerando
         ? TEXTOS.ritmoAcelerado(formatearRitmo(ritmo), formatearRitmo(CASCADA.factorAcelerar))
         : TEXTOS.ritmo(formatearRitmo(ritmo));
-    bandaSuperior.actualizar(indicadores, sesion.banda, textoRitmo, cuadro, info, medidor);
-    // El temblor mueve el tablero y los puntos flotantes juntos; sin cascada o sin temblor, quedan en su sitio.
+    // Mientras se repite la última cascada, la banda lo dice en el sitio del texto de la partida.
+    const banda = animacion?.repeticion === true ? TEXTOS.repeticion : sesion.banda;
+    bandaSuperior.actualizar(indicadores, banda, textoRitmo, cuadro, info, medidor);
+    // El temblor mueve el tablero; los puntos viajeros, que van al medidor, no.
     const paso = tablero.celda + tablero.hueco;
     const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
-    for (const capa of [capaTablero, capaPopups]) capa.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
+    capaTablero.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
     const zonaNarracion = disponerNarracion({ ancho: app.screen.width, alto: app.screen.height });
     narracion.mostrar(cuadro?.narracion ?? null, zonaNarracion);
     if (cuadro === null) {
-      mostrarPopups([], tablero);
+      mostrarPopups([], tablero, indicadores);
       return;
     }
     vaciar(capaTablero);
     capaTablero.addChild(dibujarCuadro(tablero, cuadro));
-    mostrarPopups(cuadro.popups, tablero);
+    mostrarPopups(cuadro.popups, tablero, indicadores);
   };
 
   const dibujar = (): void => {
@@ -253,7 +288,14 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       capaMano.addChild(
         dibujarMano(mano, ui, {
           // En una cascada guiada, esta línea es la de la narración (que se dibuja en cada cuadro).
-          linea: animacion.rep.cascada.guiada ? '' : TEXTOS.resolviendoConPista(formatearRitmo(CASCADA.factorAcelerar)),
+          linea: lineaInformacion({
+            mensaje: null,
+            descripcion: '',
+            animando: true,
+            narrada: animacion.rep.cascada.narrada,
+            repetible: false,
+            factorAcelerar: formatearRitmo(CASCADA.factorAcelerar),
+          }),
           error: false,
           bloqueada: true,
           confirmar: false,
@@ -268,7 +310,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     // Las celdas a un grano de caer, solo mientras se coloca: su contorno pulsa con el ticker.
     if (jugando) capaCargadas.addChild(dibujarCargadas(tablero, describirCeldas(estado.celdas, estado.config.umbral)));
     const seleccionado = ui.seleccionado === null ? undefined : estado.mano[ui.seleccionado];
-    const linea = mensaje ?? (seleccionado === undefined ? TEXTOS.manoCompleta : describirGrano(seleccionado.tipo));
+    const f = fase();
+    const linea = lineaInformacion({
+      mensaje,
+      descripcion: seleccionado === undefined ? TEXTOS.manoCompleta : describirGrano(seleccionado.tipo),
+      animando: false,
+      narrada: false,
+      repetible: f !== undefined && repeticionDisponible(f, ultima),
+      factorAcelerar: formatearRitmo(CASCADA.factorAcelerar),
+    });
     capaMano.addChild(
       dibujarMano(mano, ui, {
         linea,
@@ -301,6 +351,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     ayudaAbierta = true;
     acelerando = false;
     dibujar();
+  };
+
+  /** La persona abre la ayuda (tecla o botón): se cuenta en el registro de la ronda. */
+  const abrirAyudaPorLaPersona = (): void => {
+    opciones.alAbrirAyuda?.();
+    abrirAyuda();
   };
 
   const cerrarAyuda = (): void => {
@@ -338,12 +394,40 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Termina la cascada en curso y muestra el estado nuevo, con la mano nueva y sin vista previa. */
   const terminarAnimacion = (): void => {
     if (animacion === null) return;
-    opciones.alTerminarCascada?.(animacion.rep.cascada.pasos.some((p) => p.tipo === 'oleada'));
+    const { repeticion, candidata } = animacion;
+    if (repeticion) {
+      // Una repetición es solo visual: se vuelve exactamente al estado real, sin avisar de nada más.
+      opciones.alFinRepeticion?.();
+    } else {
+      opciones.alTerminarCascada?.(animacion.rep.cascada.pasos.some((p) => p.tipo === 'oleada'));
+      ultima = candidata;
+    }
     ui = animacion.final;
     animacion = null;
     celdaRaton = null;
     mensaje = null;
-    avisarSiTermino();
+    acelerando = false;
+    if (!repeticion) avisarSiTermino();
+    dibujar();
+  };
+
+  /** Empieza a ver otra vez la última cascada, a cámara lenta y narrada, desde lo que se veía antes de confirmar. */
+  const repetir = (actual: EstadoInterfaz): void => {
+    if (ultima === null) return;
+    const r = empezarRepeticion(ultima, actual);
+    if (!r.ok) {
+      mensaje = describirError(r.error);
+      mensajeEsError = true;
+      dibujar();
+      return;
+    }
+    opciones.alRepetir?.();
+    // Mientras dura se muestra lo de antes de confirmar; al acabar, `final` devuelve el estado real tal cual.
+    ui = r.valor.antes;
+    animacion = { rep: r.valor.rep, final: terminarRepeticion(r.valor), repeticion: true, candidata: null };
+    mensaje = null;
+    celdaRaton = null;
+    acelerando = false;
     dibujar();
   };
 
@@ -356,9 +440,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     }
     const { estadoAntes, eventos } = paso.valor;
     opciones.alConfirmar?.(eventos);
+    // Desde que se confirma, la cascada anterior ya no se puede repetir; esta, si explota algo, cuando termine.
+    ultima = null;
     const { lado, umbral, multiplicadorPorOleada } = estadoAntes.config;
-    const guiada = opciones.guiaActiva?.() ?? false;
-    const cascada = construirCascada(estadoAntes.celdas, eventos, lado, umbral, multiplicadorPorOleada, TEMA, CASCADA, guiada);
+    const modo = (opciones.guiaActiva?.() ?? false) ? modoGuiado() : MODO_NORMAL;
+    const cascada = construirCascada(estadoAntes.celdas, eventos, lado, umbral, multiplicadorPorOleada, TEMA, CASCADA, modo);
     if (!cascada.ok) {
       // La tirada ya está resuelta en el núcleo: se muestra el estado nuevo sin animación y se avisa del fallo.
       ui = paso.valor.ui;
@@ -368,7 +454,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       dibujar();
       return;
     }
-    animacion = { rep: crearReproductor(cascada.valor), final: paso.valor.ui };
+    animacion = { rep: crearReproductor(cascada.valor), final: paso.valor.ui, repeticion: false, candidata: ultimaCascada(actual, eventos) };
     mensaje = null;
     celdaRaton = null;
     if (terminado(animacion.rep)) terminarAnimacion();
@@ -410,7 +496,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (ui === undefined || f === undefined) return null;
     // Con la ayuda abierta, cualquier clic o toque la cierra; el botón «?» la abre en cualquier otra fase.
     if (f === 'ayuda') return ['cerrarAyuda', cerrarAyuda];
-    if (indicadores !== undefined && botonAyudaEn(p, indicadores)) return ['abrirAyuda', abrirAyuda];
+    // Durante una repetición, cualquier clic o toque la cancela.
+    if (f === 'repeticion') return ['cancelarRepeticion', saltarAnimacion];
+    if (indicadores !== undefined && botonAyudaEn(p, indicadores)) return ['abrirAyuda', abrirAyudaPorLaPersona];
     // Mientras se anima, cualquier clic o toque salta al final.
     if (f === 'animando') return ['saltar', saltarAnimacion];
     const continuar = accionContinuar(f);
@@ -478,6 +566,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       return [significado, () => opciones.alContinuar(significado)];
     }
     if (significado === 'cerrarAyuda') return ['cerrarAyuda', cerrarAyuda];
+    if (significado === 'cancelarRepeticion') return ['cancelarRepeticion', saltarAnimacion];
     if (significado === 'acelerar') {
       return [
         'acelerar',
@@ -506,16 +595,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
             dibujarCuadroActual();
           },
         ];
-      case 'continuar': {
-        const continuar = accionContinuar(f);
-        return continuar === null ? null : aceptarComo(continuar);
-      }
+      case 'repetir':
+        return repeticionDisponible(f, ultima) ? ['repetir', repetir] : null;
       case 'copiar':
         return ['copiar', () => opciones.alCopiar?.()];
       case 'ayuda':
       case 'escape': {
         const significado = interpretarAyuda(f, accion.tipo);
-        if (significado === 'abrirAyuda') return ['abrirAyuda', abrirAyuda];
+        if (significado === 'abrirAyuda') return ['abrirAyuda', abrirAyudaPorLaPersona];
+        if (significado === 'cancelarRepeticion') return ['cancelarRepeticion', saltarAnimacion];
         return significado === null ? null : ['cerrarAyuda', cerrarAyuda];
       }
       case 'aceptar':
@@ -550,6 +638,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       ui = ronda.ui;
       partida = ronda.partida;
       animacion = null;
+      ultima = null;
       mensaje = null;
       celdaRaton = null;
       finAvisado = false;
@@ -761,14 +850,16 @@ function dibujarCargadas(d: Disposicion, celdas: readonly CeldaDescrita[]): Grap
 }
 
 /**
- * Reserva de textos para los puntos flotantes: crea como mucho `maximo` objetos de texto, la primera vez que hacen
- * falta, y los reutiliza en cada cuadro (cambiando texto, posición, escala y opacidad); los que sobran se ocultan.
+ * Reserva de textos para los puntos viajeros: crea como mucho `maximo` objetos de texto, la primera vez que hacen
+ * falta, y los reutiliza en cada cuadro (cambiando texto, posición y escala, según `trayectoPunto`); los que sobran se
+ * ocultan. El tamaño de letra es fijo por tablero y el del trayecto se consigue con la escala, para no regenerar la
+ * textura en cada cuadro.
  */
 function crearReservaPopups(capa: Container, maximo: number) {
   const { tipografia, animacion } = TEMA;
   const estilo = animacion.popups;
   const textos: Text[] = [];
-  return (popups: readonly Popup[], d: Disposicion): void => {
+  return (popups: readonly Popup[], d: Disposicion, indicadores: DisposicionIndicadores): void => {
     const tamano = Math.max(1, d.celda * estilo.tamano);
     for (let i = 0; i < maximo; i++) {
       const p = popups[i];
@@ -797,10 +888,9 @@ function crearReservaPopups(capa: Container, maximo: number) {
         t.style.fontSize = tamano;
         t.style.stroke = { color: estilo.contorno, width: tamano * estilo.grosorContorno };
       }
-      const paso = d.celda + d.hueco;
-      t.position.set(d.tablero.x + d.celda / 2 + p.x * paso, d.tablero.y + d.celda / 2 + p.y * paso);
-      t.scale.set(p.escala);
-      t.alpha = p.opacidad;
+      const posicion = trayectoPunto(d, indicadores, p, p.escala, p.avance);
+      t.position.set(posicion.x, posicion.y);
+      t.scale.set(posicion.tamano / tamano);
       t.visible = true;
     }
   };

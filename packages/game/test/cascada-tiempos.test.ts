@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type { Estado, Evento } from '@pila/core';
-import { construirCascada, duracionOleada, factorAceleracion, intervaloOleada, muestrear, ordenDerrumbe } from '../src/cascada.ts';
+import {
+  MODO_NORMAL,
+  construirCascada,
+  cotaPuntosVivos,
+  duracionOleada,
+  factorAceleracion,
+  intervaloOleada,
+  modoGuiado,
+  modoRepeticion,
+  muestrear,
+  ordenDerrumbe,
+} from '../src/cascada.ts';
 import type { Cascada, Coordenada, PasoOleada } from '../src/cascada.ts';
 import { CASCADA, LADO_MAXIMO, leerParametros, temblorActivo } from '../src/parametros.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo } from '../src/reproductor.ts';
@@ -157,8 +168,14 @@ describe('parámetros de la cascada', () => {
     expect(intervaloOleada(n)).toBeGreaterThanOrEqual(CASCADA.intervaloCeldasMinimoMs);
   });
 
-  it('la vida de un punto flotante no pasa de la oleada más corta (la reserva de textos cubre dos oleadas)', () => {
-    expect(CASCADA.vidaPopupMs).toBeLessThanOrEqual(duracionOleada(1));
+  it('los puntos viajeros: espera y viaje positivos; con los valores actuales, a la vez solo coinciden dos oleadas', () => {
+    const { esperaMs, viajeMs } = CASCADA.puntosViajeros;
+    expect(esperaMs).toBeGreaterThanOrEqual(0);
+    expect(viajeMs).toBeGreaterThan(0);
+    // 2 oleadas por las 32 celdas del perímetro de 9 × 9.
+    expect(cotaPuntosVivos(LADO_MAXIMO)).toBe(2 * (4 * LADO_MAXIMO - 4));
+    expect(cotaPuntosVivos(3)).toBe(16);
+    expect(cotaPuntosVivos(1)).toBe(2);
   });
 });
 
@@ -224,8 +241,11 @@ describe('línea de tiempo', () => {
           }
           // La duración total cubre los pasos, los puntos flotantes y los temblores.
           expect(c.duracionTotal).toBeGreaterThanOrEqual(fin);
-          for (const s of oleadas(c).flatMap((p) => p.salidas)) expect(c.duracionTotal).toBeGreaterThanOrEqual(s.llegada + s.vida - 1e-9);
-          for (const tb of c.temblores) expect(c.duracionTotal).toBeGreaterThanOrEqual(tb.inicio + tb.duracion - 1e-9);
+          // La cascada termina cuando llega el último punto (o tras su último paso o temblor, si es más tarde).
+          const llegadas = oleadas(c).flatMap((p) => p.grupos.map((g) => g.llegada));
+          const finTemblores = c.temblores.map((tb) => tb.inicio + tb.duracion);
+          expect(c.duracionTotal).toBeCloseTo(Math.max(fin, ...llegadas, ...finTemblores), 9);
+
         }
       }),
       { numRuns: 60 },
@@ -349,5 +369,63 @@ describe('temblor', () => {
     const r = leerParametros(`?temblor=${encodeURIComponent(valor)}`, () => 7);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errores.map((e) => e.campo)).toEqual(['temblor']);
+  });
+});
+
+describe('cota de puntos viajeros vivos a la vez', () => {
+  /** El mayor número de grupos vivos a la vez (nacidos y sin llegar); el máximo se da siempre en un nacimiento. */
+  const maximoVivos = (c: Cascada): number => {
+    const grupos = oleadas(c).flatMap((p) => p.grupos);
+    return grupos.reduce((m, g) => Math.max(m, grupos.filter((o) => o.salida <= g.salida && g.salida < o.llegada).length), 0);
+  };
+  const modos = [MODO_NORMAL, modoGuiado(), modoRepeticion()];
+
+  it('propiedad: partidas reales de lados 3 a 6, en los tres modos, nunca pasan de la cota de su lado ni de la reserva', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(3, 4, 5, 6), fc.nat({ max: 0xffffffff }), fc.nat({ max: 0xffffffff }), (lado, semilla, semillaBot) => {
+        for (const t of jugar(lado, semilla, semillaBot, 8)) {
+          for (const modo of modos) {
+            const r = construirCascada(t.antes.celdas, t.eventos, lado, UMBRAL, 50, TEMA, CASCADA, modo);
+            if (!r.ok) throw new Error(r.error.motivo);
+            const vivos = maximoVivos(r.valor);
+            expect(vivos).toBeLessThanOrEqual(cotaPuntosVivos(lado));
+            expect(vivos).toBeLessThanOrEqual(cotaPuntosVivos(LADO_MAXIMO));
+            // Y el muestreo nunca da más puntos de los que caben en la reserva.
+            for (const g of oleadas(r.valor).flatMap((p) => p.grupos)) {
+              expect(muestrear(r.valor, g.salida).popups.length).toBeLessThanOrEqual(cotaPuntosVivos(lado));
+            }
+          }
+        }
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('propiedad: rachas largas en rejillas densas aleatorias de lado 3 a 9 tampoco pasan de la cota', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 3, max: LADO_MAXIMO }).chain((lado) =>
+          fc.record({
+            lado: fc.constant(lado),
+            celdas: fc.array(fc.array(fc.integer({ min: 2, max: 7 }), { minLength: lado, maxLength: lado }), { minLength: lado, maxLength: lado }),
+          }),
+        ),
+        fc.constantFrom(...modos),
+        ({ lado, celdas }, modo) => {
+          const r = construirCascada(celdas, eventosDeOleadas(celdas, 50), lado, UMBRAL, 50, TEMA, CASCADA, modo);
+          if (!r.ok) throw new Error(r.error.motivo);
+          expect(maximoVivos(r.valor)).toBeLessThanOrEqual(cotaPuntosVivos(lado));
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it('la 9 × 9 llena (la cascada más larga que probamos) cabe en la reserva', () => {
+    const lado = LADO_MAXIMO;
+    const r = construirCascada(rejilla(lado, 4), eventosDeOleadas(rejilla(lado, 4), 50), lado, UMBRAL, 50);
+    if (!r.ok) throw new Error(r.error.motivo);
+    expect(maximoVivos(r.valor)).toBeLessThanOrEqual(cotaPuntosVivos(lado));
+    expect(oleadas(r.valor).length).toBeGreaterThan(5);
   });
 });

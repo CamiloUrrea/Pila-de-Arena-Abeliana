@@ -26,7 +26,7 @@ const roto: Almacen = {
 
 function registro(indice: number, jugador: string | null = null): RegistroRonda {
   return {
-    version: 2,
+    version: 3,
     sesion: 'abcd1234',
     jugador,
     indice,
@@ -46,6 +46,8 @@ function registro(indice: number, jugador: string | null = null): RegistroRonda 
     partida: 1 + Math.floor((indice - 1) / 8),
     rondaPartida: 1 + ((indice - 1) % 8),
     modo: 'partida',
+    repeticiones: indice % 4,
+    ayudaAbierta: indice === 1 ? 1 : 0,
   };
 }
 
@@ -97,7 +99,9 @@ describe('almacenamiento del registro', () => {
       null,
       42,
       'texto',
-      { ...registro(9), version: 3 },
+      { ...registro(9), version: 4 },
+      { ...registro(9), repeticiones: -1 },
+      { ...registro(9), ayudaAbierta: '2' },
       { ...registro(9), partida: null },
       { ...registro(9), rondaPartida: 0 },
       { ...registro(9), modo: 'practica' },
@@ -113,16 +117,24 @@ describe('almacenamiento del registro', () => {
     expect(leerRegistros(almacen)).toEqual({ ok: true, valor: buenos });
   });
 
-  it('los registros de la versión 1 (antes de las partidas) se leen como rondas de práctica, junto a los de la 2', () => {
-    const v2 = registro(2);
-    // Un registro de la versión 1: los campos comunes, sin partida, rondaPartida ni modo.
+  it('los registros de las versiones 1 y 2 se siguen leyendo, con 0 repeticiones y 0 aperturas de la ayuda', () => {
+    const v3 = registro(3);
+    // Versión 1: los campos comunes, sin partida, rondaPartida ni modo (ni los de la 3).
     const comunes: Record<string, unknown> = { ...registro(1) };
-    for (const campo of ['partida', 'rondaPartida', 'modo']) delete comunes[campo];
+    for (const campo of ['partida', 'rondaPartida', 'modo', 'repeticiones', 'ayudaAbierta']) delete comunes[campo];
     const v1 = { ...comunes, version: 1 };
-    const almacen = almacenFalso({ [CLAVE_REGISTRO]: JSON.stringify({ version: 1, registros: [v1, v2, { ...v1, puntos: -5 }] }) });
+    // Versión 2: con partida, rondaPartida y modo, sin los campos de la 3.
+    const deLaDos: Record<string, unknown> = { ...registro(2) };
+    for (const campo of ['repeticiones', 'ayudaAbierta']) delete deLaDos[campo];
+    const v2 = { ...deLaDos, version: 2 };
+    const almacen = almacenFalso({ [CLAVE_REGISTRO]: JSON.stringify({ version: 1, registros: [v1, v2, v3, { ...v1, puntos: -5 }, { ...v2, modo: 'otro' }] }) });
     expect(leerRegistros(almacen)).toEqual({
       ok: true,
-      valor: [{ ...comunes, version: 2, partida: null, rondaPartida: null, modo: 'practica' }, v2],
+      valor: [
+        { ...comunes, version: 3, partida: null, rondaPartida: null, modo: 'practica', repeticiones: 0, ayudaAbierta: 0 },
+        { ...deLaDos, version: 3, repeticiones: 0, ayudaAbierta: 0 },
+        v3,
+      ],
     });
   });
 

@@ -24,6 +24,8 @@ export const COLUMNAS: readonly (keyof RegistroRonda)[] = [
   'partida',
   'rondaPartida',
   'modo',
+  'repeticiones',
+  'ayudaAbierta',
 ];
 
 /** Fin de línea del CSV (RFC 4180). */

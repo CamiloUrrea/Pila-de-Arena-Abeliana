@@ -5,7 +5,7 @@ import type { RegistroRonda } from '../src/registro.ts';
 
 function registro(indice: number, jugador: string | null): RegistroRonda {
   return {
-    version: 2,
+    version: 3,
     sesion: '0a1b2c3d',
     jugador,
     indice,
@@ -26,6 +26,8 @@ function registro(indice: number, jugador: string | null): RegistroRonda {
     partida: indice % 2 === 0 ? 1 : null,
     rondaPartida: indice % 2 === 0 ? indice : null,
     modo: indice % 2 === 0 ? 'partida' : 'practica',
+    repeticiones: indice,
+    ayudaAbierta: indice === 1 ? 1 : 0,
   };
 }
 
@@ -66,7 +68,7 @@ function analizarCsv(texto: string): string[][] {
 }
 
 describe('aCsv', () => {
-  it('cabecera con las columnas en el orden del tipo, las de la versión 2 al final, y una fila por registro', () => {
+  it('cabecera con las columnas en el orden del tipo, las de las versiones 2 y 3 al final, y una fila por registro', () => {
     const filas = analizarCsv(aCsv([registro(1, 'Ana'), registro(2, null), registro(3, 'José')]));
     expect(filas[0]).toEqual([
       'version',
@@ -89,6 +91,8 @@ describe('aCsv', () => {
       'partida',
       'rondaPartida',
       'modo',
+      'repeticiones',
+      'ayudaAbierta',
     ]);
     expect(filas).toHaveLength(4);
     expect(Object.keys(registro(1, null))).toEqual(COLUMNAS);
@@ -97,7 +101,7 @@ describe('aCsv', () => {
   it('números sin formato regional, booleanos como true y false, y null como campo vacío', () => {
     const [, ana, nadie] = analizarCsv(aCsv([registro(1, 'Ana'), registro(2, null)]));
     expect(ana).toEqual([
-      '2',
+      '3',
       '0a1b2c3d',
       'Ana',
       '1',
@@ -118,11 +122,14 @@ describe('aCsv', () => {
       '',
       '',
       'practica',
+      // Versión 3: repeticiones y aperturas de la ayuda en la ronda.
+      '1',
+      '1',
     ]);
     expect(nadie?.[2]).toBe('');
     expect(nadie?.[15]).toBe('false');
     // En una partida: su índice, la ronda dentro de ella y el modo.
-    expect(nadie?.slice(17)).toEqual(['1', '2', 'partida']);
+    expect(nadie?.slice(17)).toEqual(['1', '2', 'partida', '2', '0']);
   });
 
   it('escapa comas, comillas y saltos de línea en el nombre del jugador', () => {

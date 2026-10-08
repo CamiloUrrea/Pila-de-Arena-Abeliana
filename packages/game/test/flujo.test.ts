@@ -61,6 +61,8 @@ describe('permitida', () => {
     'copiar',
     'abrirAyuda',
     'cerrarAyuda',
+    'repetir',
+    'cancelarRepeticion',
   ];
 
   const ninguna: Record<AccionFlujo, boolean> = {
@@ -78,35 +80,27 @@ describe('permitida', () => {
     copiar: true,
     abrirAyuda: true,
     cerrarAyuda: false,
+    repetir: false,
+    cancelarRepeticion: false,
   };
 
+  /** Ninguna acción: la base de las fases que bloquean casi todo (ayuda y repetición). */
+  const nada: Record<AccionFlujo, boolean> = { ...ninguna, ritmo: false, copiar: false, abrirAyuda: false };
+
   /**
-   * Tabla esperada, explícita: cada acción en cada fase. Fuera de la ayuda, el ritmo, copiar y abrir la ayuda valen
-   * siempre; con la ayuda abierta, solo cerrarla.
+   * Tabla esperada, explícita: cada acción en cada fase. Fuera de la ayuda y de la repetición, el ritmo, copiar y
+   * abrir la ayuda valen siempre; con la ayuda abierta, solo cerrarla; durante una repetición, solo acelerar con
+   * Espacio, cancelarla (Intro, Escape o clic) y el ritmo. Repetir se puede al jugar y en los fines.
    */
   const TABLA: Readonly<Record<FaseFlujo, Readonly<Record<AccionFlujo, boolean>>>> = {
-    jugando: { ...ninguna, seleccionar: true, ciclar: true, colocar: true, deshacer: true, confirmar: true },
+    jugando: { ...ninguna, seleccionar: true, ciclar: true, colocar: true, deshacer: true, confirmar: true, repetir: true },
     animando: { ...ninguna, saltar: true, acelerar: true },
-    fin: { ...ninguna, otraRonda: true },
-    rondaGanada: { ...ninguna, siguienteRonda: true },
-    partidaPerdida: { ...ninguna, nuevaPartida: true },
-    partidaGanada: { ...ninguna, nuevaPartida: true },
-    ayuda: {
-      seleccionar: false,
-      ciclar: false,
-      colocar: false,
-      deshacer: false,
-      confirmar: false,
-      ritmo: false,
-      saltar: false,
-      acelerar: false,
-      otraRonda: false,
-      siguienteRonda: false,
-      nuevaPartida: false,
-      copiar: false,
-      abrirAyuda: false,
-      cerrarAyuda: true,
-    },
+    fin: { ...ninguna, otraRonda: true, repetir: true },
+    rondaGanada: { ...ninguna, siguienteRonda: true, repetir: true },
+    partidaPerdida: { ...ninguna, nuevaPartida: true, repetir: true },
+    partidaGanada: { ...ninguna, nuevaPartida: true, repetir: true },
+    ayuda: { ...nada, cerrarAyuda: true },
+    repeticion: { ...nada, acelerar: true, cancelarRepeticion: true, ritmo: true },
   };
 
   it('la tabla cubre todas las fases', () => {
@@ -128,8 +122,8 @@ describe('permitida', () => {
     }
   });
 
-  it('el ritmo, copiar el registro y abrir la ayuda se aceptan en todas las fases salvo con la ayuda abierta', () => {
-    const fuera = FASES_FLUJO.filter((f) => f !== 'ayuda');
+  it('el ritmo, copiar el registro y abrir la ayuda se aceptan en todas las fases salvo con la ayuda abierta o repitiendo', () => {
+    const fuera = FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion');
     expect(fuera.every((f) => permitida(f, 'ritmo'))).toBe(true);
     expect(fuera.every((f) => permitida(f, 'copiar'))).toBe(true);
     expect(fuera.every((f) => permitida(f, 'abrirAyuda'))).toBe(true);
@@ -178,9 +172,10 @@ describe('continuar, Intro y Espacio', () => {
     expect(permitida(fase, accion)).toBe(true);
   });
 
-  it('mantenido, Espacio solo acelera la cascada: fuera de ella su repetición no confirma ni continúa', () => {
+  it('mantenido, Espacio solo acelera la cascada o la repetición: fuera de ellas su repetición no confirma ni continúa', () => {
     expect(interpretarEspacio('animando', true)).toBe('acelerar');
-    for (const fase of FASES_FLUJO) if (fase !== 'animando') expect(interpretarEspacio(fase, true)).toBeNull();
+    expect(interpretarEspacio('repeticion', true)).toBe('acelerar');
+    for (const fase of FASES_FLUJO) if (fase !== 'animando' && fase !== 'repeticion') expect(interpretarEspacio(fase, true)).toBeNull();
   });
 });
 
@@ -201,7 +196,7 @@ describe('panel de ayuda', () => {
     expect(interpretarEspacio('ayuda', true)).toBeNull();
     expect(interpretarAyuda('ayuda', 'ayuda')).toBe('cerrarAyuda');
     expect(interpretarAyuda('ayuda', 'escape')).toBe('cerrarAyuda');
-    for (const fase of FASES_FLUJO.filter((f) => f !== 'ayuda')) {
+    for (const fase of FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion')) {
       expect(interpretarAyuda(fase, 'ayuda')).toBe('abrirAyuda');
       expect(interpretarAyuda(fase, 'escape')).toBeNull();
     }
@@ -210,5 +205,36 @@ describe('panel de ayuda', () => {
   it('con la ayuda abierta no hay nada con lo que continuar ni fin de ronda que avisar', () => {
     expect(accionContinuar('ayuda')).toBeNull();
     expect(esFinDeRonda('ayuda')).toBe(false);
+  });
+});
+
+describe('repetición de la última cascada', () => {
+  it('repitiendo, la fase es repeticion (con o sin cascada debajo, en cualquier fin); con la ayuda abierta, ayuda', () => {
+    for (const fase of ['colocando', 'ganada', 'perdida'] as const) {
+      expect(faseDeFlujo({ animando: true, estado: estadoEn(fase), repeticion: true })).toBe('repeticion');
+      expect(faseDeFlujo({ animando: true, estado: estadoEn(fase), partida: partidaEn(4), repeticion: true })).toBe('repeticion');
+      expect(faseDeFlujo({ animando: true, estado: estadoEn(fase), repeticion: true, ayuda: true })).toBe('ayuda');
+    }
+  });
+
+  it('Espacio acelera; Intro, Escape y clic (cancelarRepeticion) la cancelan; H no hace nada', () => {
+    expect(interpretarEspacio('repeticion', false)).toBe('acelerar');
+    expect(interpretarAceptar('repeticion')).toBe('cancelarRepeticion');
+    expect(interpretarAyuda('repeticion', 'escape')).toBe('cancelarRepeticion');
+    expect(interpretarAyuda('repeticion', 'ayuda')).toBeNull();
+    expect(permitida('repeticion', 'cancelarRepeticion')).toBe(true);
+  });
+
+  it('repitiendo no se coloca, deshace, confirma, elige grano, continúa ni se repite otra vez', () => {
+    for (const a of ['colocar', 'deshacer', 'confirmar', 'seleccionar', 'ciclar', 'otraRonda', 'siguienteRonda', 'nuevaPartida', 'repetir', 'saltar'] as const) {
+      expect(permitida('repeticion', a)).toBe(false);
+    }
+    expect(accionContinuar('repeticion')).toBeNull();
+    expect(esFinDeRonda('repeticion')).toBe(false);
+  });
+
+  it('no se puede repetir durante una cascada ni con la ayuda abierta', () => {
+    expect(permitida('animando', 'repetir')).toBe(false);
+    expect(permitida('ayuda', 'repetir')).toBe(false);
   });
 });

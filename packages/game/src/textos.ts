@@ -46,6 +46,10 @@ export const TEXTOS = {
   pistaCopiar: 'C: copiar registro',
   /** El botón discreto de la ayuda, en la esquina superior derecha. */
   botonAyuda: '?',
+  /** En la banda superior, mientras se ve otra vez la última cascada. */
+  repeticion: 'Repetición · Intro, Escape o clic: salir',
+  /** Aviso de la tecla R en la línea de información, cuando está libre. */
+  pistaRepetir: 'R: ver otra vez la última cascada',
   registroCopiado: (rondas: number): string => `Registro copiado: ${rondas} ${rondas === 1 ? 'ronda' : 'rondas'}`,
   copiaFallida: (motivo: string): string => `No se pudo copiar el registro: ${motivo}`,
   /** Partes de la etiqueta de cadena «Oleada k · ×m · +P»; el multiplicador va aparte para resaltarlo. */
@@ -336,7 +340,7 @@ export function describirMultiplicador(k: number, multiplicadorPorOleada: number
 /** Textos del panel «Cómo se juega». */
 export type TextosAyuda = {
   readonly titulo: string;
-  /** Cinco frases cortas, en el orden en que se juega. */
+  /** Seis frases cortas, en el orden en que se juega. */
   readonly lineas: readonly string[];
   /** Cómo se cierra. */
   readonly cierre: string;
@@ -358,6 +362,7 @@ export function describirAyuda(config: Config): TextosAyuda {
       `Los granos que caen fuera de la rejilla suman puntos: ${formatearPuntos(valorGranoFuera(1, m))} cada uno en la primera oleada.`,
       `Si una vecina llega a ${umbral}, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ${multiplicadores}…`,
       `Ganas la ronda si al terminar una tirada llevas ${formatearPuntos(meta)} puntos o más. Tienes ${tiradas} ${tiradas === 1 ? 'tirada' : 'tiradas'}.`,
+      'Pulsa R para ver otra vez la última cascada, más despacio.',
     ],
     cierre: 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
   };
@@ -383,4 +388,23 @@ export function textosNarracion(umbral: number, multiplicadorPorOleada: number):
     puntos: (k) => `Los granos que salen del tablero suman puntos: +${formatearPuntos(valorGranoFuera(k, multiplicadorPorOleada))} cada uno`,
     cadena: `Otra vez hay celdas con ${umbral} o más: segunda oleada, ¡cadena! Ahora cada grano que sale vale ${describirMultiplicador(2, multiplicadorPorOleada)}`,
   };
+}
+
+/**
+ * Texto de la línea de información bajo la mano. Durante una cascada o una repetición: vacía si va narrada (la
+ * narración se dibuja aparte, en el mismo sitio) o «Resolviendo…» con su pista. Fuera de ellas: el mensaje de la
+ * última acción imposible, si lo hay, o la descripción de lo seleccionado; y, solo entonces (con la línea libre de
+ * narración y de «Resolviendo…»), el aviso «R: ver otra vez la última cascada» si se puede repetir.
+ */
+export function lineaInformacion(e: {
+  readonly mensaje: string | null;
+  readonly descripcion: string;
+  readonly animando: boolean;
+  readonly narrada: boolean;
+  readonly repetible: boolean;
+  readonly factorAcelerar: string;
+}): string {
+  if (e.animando) return e.narrada ? '' : TEXTOS.resolviendoConPista(e.factorAcelerar);
+  if (e.mensaje !== null) return e.mensaje;
+  return e.repetible ? `${e.descripcion} · ${TEXTOS.pistaRepetir}` : e.descripcion;
 }
