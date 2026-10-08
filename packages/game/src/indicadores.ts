@@ -26,7 +26,7 @@ export function colorMedidor(proporcion: number, tema: Tema = TEMA): number {
 
 /**
  * Puntos que muestra el medidor: durante una cascada, los de antes de la tirada más los que lleva la tirada
- * (`cuadro.puntosTirada`, que suben al terminar cada oleada); fuera de ella, los del estado.
+ * (`cuadro.puntosTirada`, que suben con cada grano que sale); fuera de ella, los del estado.
  */
 export function puntosMostrados(puntosAntes: number, cuadro: Cuadro | null, puntosActuales: number): number {
   return cuadro === null ? puntosActuales : puntosAntes + cuadro.puntosTirada;

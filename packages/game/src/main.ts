@@ -3,7 +3,7 @@
 import { guardarRegistros, leerRegistros } from './almacenamiento.ts';
 import type { Almacen } from './almacenamiento.ts';
 import { aCsv, copiarAlPortapapeles } from './exportacion.ts';
-import { leerParametros, semillaAleatoria, urlConSemilla } from './parametros.ts';
+import { leerParametros, semillaAleatoria, temblorActivo, urlConSemilla } from './parametros.ts';
 import { cerrarRegistro, idSesion, marcarPidioOtra, seguimientoNuevo, seguirConfirmacion, seguirDeshacer } from './registro.ts';
 import type { RegistroRonda } from './registro.ts';
 import { crearEscena } from './render.ts';
@@ -56,7 +56,7 @@ async function arrancar(): Promise<void> {
     );
     return;
   }
-  const { semilla, lado, ritmo, jugador } = parametros.valor;
+  const { semilla, lado, ritmo, jugador, temblor } = parametros.valor;
   const primera = nuevaRonda({ lado, semilla });
   if (!primera.ok) {
     mostrarError(TEXTOS.errorInicio, [TEXTOS.configuracionInvalida(primera.error.campo, primera.error.motivo)]);
@@ -92,6 +92,8 @@ async function arrancar(): Promise<void> {
   const contenedor = document.getElementById('juego') ?? document.body;
   const escena = await crearEscena(contenedor, {
     ritmo,
+    // El temblor se apaga con ?temblor=0 o si el sistema pide reducir el movimiento.
+    temblor: temblorActivo(temblor, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
     alConfirmar: (eventos) => {
       seguimiento = seguirConfirmacion(seguimiento, eventos);
     },

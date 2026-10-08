@@ -11,14 +11,107 @@ export const LADO_MAXIMO = 9;
 export const SEMILLA_MAXIMA = 0xffffffff;
 
 /**
- * Parámetros de la URL; `ritmo` es el de la animación de la cascada, uno de `RITMOS`, y `jugador` la etiqueta para
- * el registro local, o `null`.
+ * Tiempos y efectos de la cascada con impacto (T3.6). Las duraciones son en milisegundos al ritmo 1 y para la oleada
+ * 1: dentro de la oleada `k` todas se multiplican por `factorAceleracion(k)` (ver `TEMA.animacion.aceleracion`), y
+ * el ritmo y la aceleración con Espacio se aplican además, sobre el reloj.
+ */
+export type ParametrosCascada = {
+  /**
+   * Pausa al empezar cada oleada en la que sus celdas pulsan antes de que caiga la primera. Más alta: se ve mejor
+   * qué va a caer, pero cada oleada tarda más en arrancar. Más baja: más nervio, menos lectura.
+   */
+  readonly anticipacionMs: number;
+  /**
+   * Tiempo entre el inicio de un derrumbe y el del siguiente en la misma oleada. Más alto: cada impacto se distingue
+   * solo; más bajo: los derrumbes se solapan y la oleada parece una ráfaga.
+   */
+  readonly intervaloCeldasMs: number;
+  /**
+   * Mínimo de ese intervalo cuando una oleada con muchas celdas se comprime para caber en su presupuesto. Más bajo:
+   * las oleadas enormes caben, pero sus derrumbes se funden. Debe cumplir que la oleada más grande posible (todas las
+   * celdas del lado máximo) quepa en el presupuesto; una prueba lo comprueba.
+   */
+  readonly intervaloCeldasMinimoMs: number;
+  /**
+   * Lo que tarda un grano en ir de la celda que cae a su vecina (o a fuera del tablero). Más alto: se sigue mejor
+   * el grano, pero el contador de la vecina tarda en subir. Más bajo: más seco y rápido.
+   */
+  readonly vueloGranoMs: number;
+  /** Duración del pulso de impacto (escala y destello) de la celda que cae. Más alto: impacto más blando. */
+  readonly pulsoImpactoMs: number;
+  /** Aumento máximo de tamaño en el pulso de impacto (0,18 = un 18 %). Más alto: golpe más visible, pero tapa vecinas. */
+  readonly escalaImpacto: number;
+  /** Aumento máximo de tamaño de las celdas marcadas durante la anticipación. Más alto: aviso más llamativo. */
+  readonly escalaAnticipacion: number;
+  /** Pausa tras el último grano de una oleada antes de anticipar la siguiente. Más alta: oleadas más separadas. */
+  readonly pausaEntreOleadasMs: number;
+  /**
+   * Duración máxima de una oleada (anticipación, derrumbes, vuelo del último grano y pausa). Si las celdas no caben,
+   * se comprime el intervalo entre celdas. Más bajo: oleadas grandes más rápidas, pero más apelotonadas.
+   */
+  readonly presupuestoOleadaMs: number;
+  /**
+   * Vida de un punto flotante desde que su grano sale del tablero. Más alta: se leen mejor, pero se acumulan. No debe
+   * pasar de la duración mínima de una oleada (anticipación, vuelo y pausa), para que la reserva de textos alcance.
+   */
+  readonly vidaPopupMs: number;
+  /**
+   * Período del pulso de una celda que alcanza el umbral durante la cascada. Más bajo: parpadeo más rápido y
+   * nervioso; más alto: más calmado, pero se nota menos.
+   */
+  readonly periodoInestableMs: number;
+  /** Multiplicador del reloj de la cascada mientras se mantiene Espacio. Más alto: el atajo acelera más. */
+  readonly factorAcelerar: number;
+  /** Temblor leve de la pantalla al terminar una oleada grande. */
+  readonly temblor: {
+    /**
+     * Derrumbes mínimos para que una oleada haga temblar la pantalla. Más bajo: tiembla a menudo y pierde valor;
+     * más alto: solo en las oleadas memorables.
+     */
+    readonly umbralDerrumbes: number;
+    /** Desplazamiento máximo, en lados de celda. Más alto: más impacto, pero puede marear. */
+    readonly amplitud: number;
+    /** Duración del temblor, que se amortigua hasta 0. Más alto: más pesado. */
+    readonly duracionMs: number;
+    /** Oscilaciones por segundo. Más alto: vibración; más bajo: bamboleo. */
+    readonly frecuenciaHz: number;
+  };
+};
+
+export const CASCADA: ParametrosCascada = {
+  anticipacionMs: 260,
+  intervaloCeldasMs: 110,
+  intervaloCeldasMinimoMs: 20,
+  vueloGranoMs: 260,
+  pulsoImpactoMs: 200,
+  escalaImpacto: 0.18,
+  escalaAnticipacion: 0.08,
+  pausaEntreOleadasMs: 160,
+  presupuestoOleadaMs: 2400,
+  vidaPopupMs: 650,
+  periodoInestableMs: 500,
+  factorAcelerar: 4,
+  temblor: { umbralDerrumbes: 6, amplitud: 0.06, duracionMs: 260, frecuenciaHz: 28 },
+};
+
+/**
+ * Si el temblor está activo: no con `?temblor=0` ni con `prefers-reduced-motion: reduce` (que el navegador pasa
+ * como `reducirMovimiento`).
+ */
+export function temblorActivo(temblorUrl: boolean, reducirMovimiento: boolean): boolean {
+  return temblorUrl && !reducirMovimiento;
+}
+
+/**
+ * Parámetros de la URL; `ritmo` es el de la animación de la cascada, uno de `RITMOS`, `jugador` la etiqueta para
+ * el registro local, o `null`, y `temblor` si se permite el temblor de pantalla (`?temblor=0` lo apaga).
  */
 export type Parametros = {
   readonly semilla: number;
   readonly lado: number;
   readonly ritmo: number;
   readonly jugador: string | null;
+  readonly temblor: boolean;
 };
 
 /** Longitud máxima de la etiqueta del jugador, en caracteres. */
@@ -26,7 +119,7 @@ export const JUGADOR_MAXIMO = 24;
 
 export type ErrorParametro = {
   readonly tipo: 'ParametroInvalido';
-  readonly campo: 'semilla' | 'lado' | 'ritmo' | 'jugador';
+  readonly campo: 'semilla' | 'lado' | 'ritmo' | 'jugador' | 'temblor';
   /** Texto recibido en la URL, tal cual. */
   readonly recibido: string;
   /** Mensaje para el jugador, en español. */
@@ -66,9 +159,10 @@ function jugadorPermitido(texto: string): string | undefined {
 }
 
 /**
- * Lee `?semilla=<entero 0 a 4294967295>`, `?lado=<entero 1 a 9>`, `?ritmo=<uno de RITMOS>` y `?jugador=<texto>` de la
- * parte de búsqueda de la URL (con o sin `?`). Un parámetro ausente toma su valor por defecto (`generarSemilla()`,
- * `LADO_POR_DEFECTO`, `RITMO_POR_DEFECTO` y sin jugador); uno presente pero inválido, incluido el vacío, es un error.
+ * Lee `?semilla=<entero 0 a 4294967295>`, `?lado=<entero 1 a 9>`, `?ritmo=<uno de RITMOS>`, `?jugador=<texto>` y
+ * `?temblor=<0 o 1>` de la parte de búsqueda de la URL (con o sin `?`). Un parámetro ausente toma su valor por defecto
+ * (`generarSemilla()`, `LADO_POR_DEFECTO`, `RITMO_POR_DEFECTO`, sin jugador y con temblor); uno presente pero
+ * inválido, incluido el vacío, es un error.
  * Los parámetros desconocidos se ignoran.
  */
 export function leerParametros(busqueda: string, generarSemilla: () => number): ResultadoParametros {
@@ -138,8 +232,23 @@ export function leerParametros(busqueda: string, generarSemilla: () => number): 
     }
   }
 
+  const textoTemblor = url.get('temblor');
+  let temblor = true;
+  if (textoTemblor !== null) {
+    if (textoTemblor === '0' || textoTemblor === '1') {
+      temblor = textoTemblor === '1';
+    } else {
+      errores.push({
+        tipo: 'ParametroInvalido',
+        campo: 'temblor',
+        recibido: textoTemblor,
+        mensaje: `El temblor debe ser 0 (apagado) o 1 (encendido); se recibió «${textoTemblor}».`,
+      });
+    }
+  }
+
   if (errores.length > 0) return { ok: false, errores };
-  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), lado, ritmo, jugador } };
+  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), lado, ritmo, jugador, temblor } };
 }
 
 /** Semilla aleatoria de 32 bits del generador criptográfico (`crypto.getRandomValues`), para inyectarla. */

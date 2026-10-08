@@ -35,9 +35,9 @@ import type {
   Punto,
   Rect,
 } from './disposicion.ts';
-import { accionDeTecla } from './entrada.ts';
+import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
 import type { AccionTecla } from './entrada.ts';
-import { faseDeFlujo, interpretarAceptar, permitida } from './flujo.ts';
+import { faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
 import type { AccionFlujo, FaseFlujo } from './flujo.ts';
 import {
   colorMedidor,
@@ -49,9 +49,9 @@ import {
   suavizar,
 } from './indicadores.ts';
 import type { Indicadores } from './indicadores.ts';
-import { LADO_MAXIMO } from './parametros.ts';
+import { CASCADA, LADO_MAXIMO } from './parametros.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
-import { avanzar, crearReproductor, cuadroActual, saltar, terminado } from './reproductor.ts';
+import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
 import type { Reproductor } from './reproductor.ts';
 import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo } from './ritmo.ts';
 import { TEMA } from './tema.ts';
@@ -89,6 +89,11 @@ export type Escena = {
 export type OpcionesEscena = {
   /** Ritmo inicial de la animación; las teclas `+` y `-` lo cambian. */
   readonly ritmo?: number;
+  /**
+   * Si la pantalla tiembla tras las oleadas grandes; quien crea la escena lo decide con `temblorActivo` (la URL y
+   * `prefers-reduced-motion`). Por defecto, no.
+   */
+  readonly temblor?: boolean;
   /** Se llama cuando el jugador pide otra ronda en la fase de fin; quien crea la escena crea la ronda. */
   readonly alPedirOtraRonda: () => void;
   /** Se llama con los eventos de cada `Confirmar` aceptado. */
@@ -107,10 +112,11 @@ type Animacion = { readonly rep: Reproductor; readonly final: EstadoInterfaz };
 const manoCompleta = (estado: Estado): boolean => estado.mano.length > 0 && estado.mano.every((g) => g.celda !== null);
 
 /**
- * Máximo de puntos flotantes a la vez: los granos que salen en una oleada, como mucho uno por cada lado exterior
- * de las celdas del borde, `4 × lado`, con el lado máximo. La reserva de textos nunca pasa de aquí.
+ * Máximo de puntos flotantes a la vez: los granos que salen en una oleada son como mucho uno por cada lado exterior
+ * de las celdas del borde, `4 × lado`, y como la vida de un punto no pasa de la duración mínima de una oleada (lo
+ * comprueba una prueba), a la vez solo hay puntos de dos oleadas seguidas. La reserva de textos nunca pasa de aquí.
  */
-const MAXIMO_POPUPS = 4 * LADO_MAXIMO;
+const MAXIMO_POPUPS = 2 * 4 * LADO_MAXIMO;
 
 /**
  * Crea la aplicación de PixiJS dentro de `contenedor`, ajustada a la ventana y a la densidad de píxeles, y atiende
@@ -156,6 +162,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Cascada que se está reproduciendo; mientras exista, la interacción está bloqueada. */
   let animacion: Animacion | null = null;
   let ritmo = opciones.ritmo ?? RITMO_POR_DEFECTO;
+  /** Si el jugador mantiene Espacio durante la cascada: el reloj va `CASCADA.factorAcelerar` veces más rápido. */
+  let acelerando = false;
+  const temblor = opciones.temblor ?? false;
   /** Semilla y número de la ronda en curso, para la banda superior (el estado no guarda la semilla). */
   let semilla = 0;
   let numeroRonda = 1;
@@ -197,7 +206,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const info = indicadoresActuales();
     if (ui === undefined || tablero === undefined || indicadores === undefined || info === undefined) return;
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
-    bandaSuperior.actualizar(indicadores, TEXTOS.informacion(numeroRonda, sesion.ganadas, semilla, ui.estado.config.lado, sesion.jugador), ritmo, cuadro, info, medidor);
+    const textoRitmo =
+      cuadro !== null && acelerando
+        ? TEXTOS.ritmoAcelerado(formatearRitmo(ritmo), formatearRitmo(CASCADA.factorAcelerar))
+        : TEXTOS.ritmo(formatearRitmo(ritmo));
+    bandaSuperior.actualizar(indicadores, TEXTOS.informacion(numeroRonda, sesion.ganadas, semilla, ui.estado.config.lado, sesion.jugador), textoRitmo, cuadro, info, medidor);
+    // El temblor mueve el tablero y los puntos flotantes juntos; sin cascada o sin temblor, quedan en su sitio.
+    const paso = tablero.celda + tablero.hueco;
+    const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
+    for (const capa of [capaTablero, capaPopups]) capa.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
     if (cuadro === null) {
       mostrarPopups([], tablero);
       return;
@@ -225,7 +242,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (animacion !== null) {
       // Durante la cascada se ve la mano que se confirmó, atenuada y sin botones activos.
       capaMano.addChild(
-        dibujarMano(mano, ui, { linea: TEXTOS.resolviendo, error: false, bloqueada: true, confirmar: false, deshacer: false }),
+        dibujarMano(mano, ui, {
+          linea: TEXTOS.resolviendoConPista(formatearRitmo(CASCADA.factorAcelerar)),
+          error: false,
+          bloqueada: true,
+          confirmar: false,
+          deshacer: false,
+        }),
       );
       dibujarCuadroActual();
       return;
@@ -324,12 +347,14 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     reloj += ticker.deltaMS;
     const { cargada, medidor: estiloMedidor } = TEMA.indicadores;
     capaCargadas.alpha = cargada.alfaMinima + (cargada.alfaMaxima - cargada.alfaMinima) * intensidadPulso(reloj, cargada.periodoMs);
+    // Mantener Espacio acelera el reloj de la cascada (y el del medidor, para que la siga).
+    const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerando);
     if (animacion !== null) {
-      animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmo) };
+      animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmoReloj) };
       if (terminado(animacion.rep)) terminarAnimacion();
     }
     // El relleno del medidor se acerca a su objetivo al ritmo de la animación.
-    medidor = suavizar(medidor, objetivoMedidor(), ticker.deltaMS * ritmo, estiloMedidor.constanteMs);
+    medidor = suavizar(medidor, objetivoMedidor(), ticker.deltaMS * ritmoReloj, estiloMedidor.constanteMs);
     dibujarCuadroActual();
   });
 
@@ -401,8 +426,23 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   });
   app.canvas.addEventListener('pointerleave', () => moverRaton(null));
 
-  /** Acción de flujo de una tecla, con lo que hay que hacer. Intro y Espacio dependen de la fase. */
-  const accionDeTeclaEnFase = (accion: AccionTecla, f: FaseFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] => {
+  /** Lo que hace cada significado de Intro o Espacio. */
+  const aceptarComo = (significado: AccionFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] => {
+    if (significado === 'saltar') return ['saltar', saltarAnimacion];
+    if (significado === 'otraRonda') return ['otraRonda', opciones.alPedirOtraRonda];
+    if (significado === 'acelerar') {
+      return [
+        'acelerar',
+        () => {
+          acelerando = true;
+        },
+      ];
+    }
+    return ['confirmar', intentarConfirmar];
+  };
+
+  /** Acción de flujo de una tecla, con lo que hay que hacer, o `null`. Intro y Espacio dependen de la fase. */
+  const accionDeTeclaEnFase = (accion: AccionTecla, f: FaseFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] | null => {
     switch (accion.tipo) {
       case 'seleccionar':
         return ['seleccionar', (u) => ejecutar(seleccionar(u, accion.indice))];
@@ -422,11 +462,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
         return ['otraRonda', opciones.alPedirOtraRonda];
       case 'copiar':
         return ['copiar', () => opciones.alCopiar?.()];
-      case 'aceptar': {
-        const significado = interpretarAceptar(f);
-        if (significado === 'saltar') return ['saltar', saltarAnimacion];
-        if (significado === 'otraRonda') return ['otraRonda', opciones.alPedirOtraRonda];
-        return ['confirmar', intentarConfirmar];
+      case 'aceptar':
+        return aceptarComo(interpretarAceptar(f));
+      case 'espacio': {
+        const significado = interpretarEspacio(f, accion.repetida);
+        return significado === null ? null : aceptarComo(significado);
       }
     }
   };
@@ -434,10 +474,18 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   window.addEventListener('keydown', (e) => {
     const f = fase();
     if (f === undefined) return;
-    const accion = accionDeTecla({ tecla: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
+    const accion = accionDeTecla({ tecla: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repetida: e.repeat });
     if (accion === null) return;
     e.preventDefault();
-    intentar(...accionDeTeclaEnFase(accion, f));
+    const enFase = accionDeTeclaEnFase(accion, f);
+    if (enFase !== null) intentar(...enFase);
+  });
+  // Soltar Espacio, o perder el foco (la tecla puede soltarse fuera de la ventana), deja de acelerar.
+  window.addEventListener('keyup', (e) => {
+    if (sueltaAceleracion(e.key)) acelerando = false;
+  });
+  window.addEventListener('blur', () => {
+    acelerando = false;
   });
 
   app.renderer.on('resize', dibujar);
@@ -509,7 +557,7 @@ function crearBandaSuperior() {
   const actualizar = (
     d: DisposicionIndicadores,
     textoInformacion: string,
-    valorRitmo: number,
+    textoRitmo: string,
     cuadro: Cuadro | null,
     info: Indicadores,
     puntosRelleno: number,
@@ -518,7 +566,7 @@ function crearBandaSuperior() {
 
     encajar(informacion, textoInformacion, d.semilla, 0.62);
     informacion.position.set(d.semilla.x, centro(d.semilla));
-    encajar(ritmo, TEXTOS.ritmo(formatearRitmo(valorRitmo)), d.ritmo, estilo.ritmo.tamano);
+    encajar(ritmo, textoRitmo, d.ritmo, estilo.ritmo.tamano);
     ritmo.position.set(d.ritmo.x + d.ritmo.ancho, centro(d.ritmo));
 
     // Medidor: fondo de la barra, relleno según los puntos suavizados y texto «P / M» fuera de la barra.
@@ -678,30 +726,49 @@ function aPixeles(d: Disposicion, x: number, y: number): Punto {
   return { x: d.tablero.x + d.celda / 2 + x * paso, y: d.tablero.y + d.celda / 2 + y * paso };
 }
 
-/** Dibuja un cuadro de la cascada: la carga mostrada, las alertas, las apariciones y los granos en vuelo. */
+/**
+ * Dibuja un cuadro de la cascada: la carga mostrada, la anticipación, los impactos, el pulso de las celdas que
+ * alcanzan el umbral, las apariciones y los granos en vuelo.
+ */
 function dibujarCuadro(d: Disposicion, cuadro: Cuadro): Container {
   const { animacion } = TEMA;
   const contenedor = new Container();
   if (d.celda <= 0) return contenedor;
   const clave = (x: number, y: number): string => `${x},${y}`;
   const alertas = new Map(cuadro.alertas.map((a) => [clave(a.x, a.y), a.intensidad]));
+  const inestables = new Map(cuadro.inestables.map((a) => [clave(a.x, a.y), a.intensidad]));
+  const impactos = new Map(cuadro.impactos.map((a) => [clave(a.x, a.y), a.progreso]));
   const apariciones = new Map(cuadro.adiciones.map((a) => [clave(a.x, a.y), a.progreso]));
-  // Con umbral infinito, el color de cada celda es el de su carga: lo inestable se ve con el parpadeo de la alerta.
+  // Las celdas que crecen se dibujan al final, por encima de sus vecinas.
+  const encima: Container[] = [];
+  // Con umbral infinito, el color de cada celda es el de su carga: lo inestable se ve con el parpadeo.
   for (const c of describirCeldas(cuadro.celdas, Number.POSITIVE_INFINITY)) {
     const r = d.celdas[c.y]?.[c.x];
     if (r === undefined) continue;
-    const celda = dibujarCelda(r, c, alertas.get(clave(c.x, c.y)) ?? 0);
-    const progreso = apariciones.get(clave(c.x, c.y));
-    if (progreso !== undefined) {
-      // Aparición: la celda crece un poco y vuelve a su tamaño a lo largo del paso.
-      const cx = r.x + r.ancho / 2;
-      const cy = r.y + r.alto / 2;
-      celda.pivot.set(cx, cy);
-      celda.position.set(cx, cy);
-      celda.scale.set(1 + animacion.escalaAparicion * Math.sin(Math.PI * progreso));
+    const k = clave(c.x, c.y);
+    const alerta = alertas.get(k) ?? 0;
+    const impacto = impactos.get(k);
+    const parpadeo = Math.max(alerta, inestables.get(k) ?? 0);
+    const destello = impacto === undefined ? 0 : animacion.destelloImpacto.opacidad * (1 - impacto);
+    const celda = dibujarCelda(r, c, parpadeo, destello);
+    let escala = 1;
+    const progreso = apariciones.get(k);
+    // Aparición: la celda crece un poco y vuelve a su tamaño a lo largo del paso.
+    if (progreso !== undefined) escala *= 1 + animacion.escalaAparicion * Math.sin(Math.PI * progreso);
+    if (alerta > 0) escala *= 1 + CASCADA.escalaAnticipacion * alerta;
+    if (impacto !== undefined) escala *= 1 + CASCADA.escalaImpacto * Math.sin(Math.PI * impacto);
+    if (escala === 1) {
+      contenedor.addChild(celda);
+      continue;
     }
-    contenedor.addChild(celda);
+    const cx = r.x + r.ancho / 2;
+    const cy = r.y + r.alto / 2;
+    celda.pivot.set(cx, cy);
+    celda.position.set(cx, cy);
+    celda.scale.set(escala);
+    encima.push(celda);
   }
+  for (const celda of encima) contenedor.addChild(celda);
 
   const { radio, relleno, contorno, grosorContorno } = animacion.granoVuelo;
   const r = d.celda * radio;
@@ -718,8 +785,11 @@ function dibujarCuadro(d: Disposicion, cuadro: Cuadro): Container {
   return contenedor;
 }
 
-/** Dibuja una celda; `alerta` (0 a 1) superpone el parpadeo en el color de inestable. */
-function dibujarCelda(r: Rect, c: CeldaDescrita, alerta = 0): Container {
+/**
+ * Dibuja una celda; `alerta` (0 a 1) superpone el parpadeo en el color de inestable y `destello` (0 a 1), el del
+ * impacto de un derrumbe, con esa opacidad.
+ */
+function dibujarCelda(r: Rect, c: CeldaDescrita, alerta = 0, destello = 0): Container {
   const { proporciones, tipografia, colores, granos, contornoPrevisto, animacion } = TEMA;
   const contenedor = new Container();
   const radioEsquina = r.ancho * proporciones.radioCelda;
@@ -729,6 +799,9 @@ function dibujarCelda(r: Rect, c: CeldaDescrita, alerta = 0): Container {
       color: colores.inestable,
       alpha: alerta * animacion.opacidadAlerta,
     });
+  }
+  if (destello > 0) {
+    g.roundRect(r.x, r.y, r.ancho, r.alto, radioEsquina).fill({ color: animacion.destelloImpacto.color, alpha: destello });
   }
 
   if (c.inestablePrevista) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { accionDeTecla } from '../src/entrada.ts';
+import { accionDeTecla, sueltaAceleracion } from '../src/entrada.ts';
 
 const sinModificadores = { ctrl: false, alt: false, meta: false };
 const tecla = (t: string) => accionDeTecla({ tecla: t, ...sinModificadores });
@@ -33,8 +33,19 @@ describe('accionDeTecla', () => {
     expect(tecla(t)).toEqual({ tipo: 'otraRonda' });
   });
 
-  it.each(['Enter', ' '])('«%s» acepta', (t) => {
-    expect(tecla(t)).toEqual({ tipo: 'aceptar' });
+  it('Intro acepta; su repetición automática (tecla mantenida) no hace nada', () => {
+    expect(tecla('Enter')).toEqual({ tipo: 'aceptar' });
+    expect(accionDeTecla({ tecla: 'Enter', ...sinModificadores, repetida: true })).toBeNull();
+  });
+
+  it('Espacio es «espacio», con su marca de repetición, porque mantenerlo acelera la cascada', () => {
+    expect(tecla(' ')).toEqual({ tipo: 'espacio', repetida: false });
+    expect(accionDeTecla({ tecla: ' ', ...sinModificadores, repetida: true })).toEqual({ tipo: 'espacio', repetida: true });
+  });
+
+  it('solo soltar Espacio deja de acelerar', () => {
+    expect(sueltaAceleracion(' ')).toBe(true);
+    for (const t of ['Enter', 'a', 'Shift', 'Spacebar', '']) expect(sueltaAceleracion(t)).toBe(false);
   });
 
   it.each(['0', 'a', 'x', 'Tab', 'Spacebar', '_', '*', 'ArrowUp', 'ArrowDown', 'Escape', 'Delete', '10', 'F1', ''])(

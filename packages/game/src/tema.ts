@@ -126,16 +126,24 @@ export type Tema = {
   readonly botonPrimario: { readonly activo: AspectoBoton; readonly desactivado: AspectoBoton };
   /** Animación de la cascada de una tirada (ver `cascada.ts`). */
   readonly animacion: {
-    /** Duración base de cada paso al ritmo 1, en milisegundos. */
-    readonly duraciones: { readonly adicion: number; readonly alerta: number; readonly derrumbe: number };
+    /**
+     * Duración del paso de adición al ritmo 1, en milisegundos. Los tiempos de las oleadas (anticipación, derrumbes,
+     * vuelo, pausas y presupuesto) están en `CASCADA`, en `parametros.ts`.
+     */
+    readonly duraciones: { readonly adicion: number };
     /** Curva de aceleración de los granos en vuelo. */
     readonly curva: Curva;
-    /** Pulsos de intensidad de la alerta en su paso, y opacidad máxima del parpadeo (en el color de inestable). */
+    /**
+     * Pulsos de intensidad de la anticipación de una oleada, y opacidad máxima del parpadeo (en el color de
+     * inestable), que usan también las celdas que alcanzan el umbral durante la cascada.
+     */
     readonly pulsosAlerta: number;
     readonly opacidadAlerta: number;
+    /** Destello de la celda que se derrumba: color y opacidad al empezar el pulso de impacto (baja hasta 0). */
+    readonly destelloImpacto: { readonly color: number; readonly opacidad: number };
     /** Distancia que recorre un grano que sale del tablero, en lados de celda desde el centro de su origen. */
     readonly distanciaFuera: number;
-    /** Último tramo del vuelo, como fracción del paso, en el que se desvanece un grano que sale del tablero. */
+    /** Último tramo del vuelo, como fracción de su duración, en el que se desvanece un grano que sale del tablero. */
     readonly tramoDesvanecer: number;
     /** Aumento máximo de tamaño de una celda que recibe granos en el paso de adición. */
     readonly escalaAparicion: number;
@@ -147,7 +155,7 @@ export type Tema = {
       readonly grosorContorno: number;
     };
     /**
-     * Aceleración progresiva: la alerta y el derrumbe de la oleada `k` duran la base por
+     * Aceleración progresiva: todos los tiempos de la oleada `k` (los de `CASCADA`) se multiplican por
      * `max(minimo, razon^(k − 1))`. La adición no se acelera.
      */
     readonly aceleracion: { readonly razon: number; readonly minimo: number };
@@ -285,10 +293,11 @@ export const TEMA: Tema = {
     desactivado: { fondo: 0x22144d, texto: 0x6f6596 },
   },
   animacion: {
-    duraciones: { adicion: 300, alerta: 160, derrumbe: 320 },
+    duraciones: { adicion: 300 },
     curva: 'entradaSalidaCubica',
     pulsosAlerta: 1,
     opacidadAlerta: 0.85,
+    destelloImpacto: { color: 0xf5f0ff, opacidad: 0.7 },
     distanciaFuera: 1.1,
     tramoDesvanecer: 0.4,
     escalaAparicion: 0.12,

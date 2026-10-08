@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG_INICIAL, crearRonda } from '@pila/core';
 import type { Estado, Fase } from '@pila/core';
-import { faseDeFlujo, interpretarAceptar, permitida } from '../src/flujo.ts';
+import { faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from '../src/flujo.ts';
 import type { AccionFlujo, FaseFlujo } from '../src/flujo.ts';
 
 function estadoEn(fase: Fase): Estado {
@@ -33,6 +33,7 @@ describe('permitida', () => {
     'confirmar',
     'ritmo',
     'saltar',
+    'acelerar',
     'otraRonda',
     'copiar',
   ];
@@ -47,6 +48,7 @@ describe('permitida', () => {
       confirmar: true,
       ritmo: true,
       saltar: false,
+      acelerar: false,
       otraRonda: false,
       copiar: true,
     },
@@ -58,6 +60,7 @@ describe('permitida', () => {
       confirmar: false,
       ritmo: true,
       saltar: true,
+      acelerar: true,
       otraRonda: false,
       copiar: true,
     },
@@ -69,6 +72,7 @@ describe('permitida', () => {
       confirmar: false,
       ritmo: true,
       saltar: false,
+      acelerar: false,
       otraRonda: true,
       copiar: true,
     },
@@ -91,8 +95,25 @@ describe('interpretarAceptar', () => {
     ['jugando', 'confirmar'],
     ['animando', 'saltar'],
     ['fin', 'otraRonda'],
-  ])('Intro o Espacio en %s significan %s, que la fase permite', (fase, accion) => {
+  ])('Intro en %s significa %s, que la fase permite', (fase, accion) => {
     expect(interpretarAceptar(fase)).toBe(accion);
     expect(permitida(fase, interpretarAceptar(fase))).toBe(true);
+  });
+});
+
+describe('interpretarEspacio', () => {
+  it.each<[FaseFlujo, AccionFlujo]>([
+    ['jugando', 'confirmar'],
+    ['animando', 'acelerar'],
+    ['fin', 'otraRonda'],
+  ])('Espacio en %s significa %s, que la fase permite', (fase, accion) => {
+    expect(interpretarEspacio(fase, false)).toBe(accion);
+    expect(permitida(fase, accion)).toBe(true);
+  });
+
+  it('mantenido, solo acelera la cascada: fuera de ella su repetición no confirma ni empieza otra ronda', () => {
+    expect(interpretarEspacio('animando', true)).toBe('acelerar');
+    expect(interpretarEspacio('jugando', true)).toBeNull();
+    expect(interpretarEspacio('fin', true)).toBeNull();
   });
 });

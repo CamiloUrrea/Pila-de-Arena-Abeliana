@@ -15,6 +15,8 @@ export const TEXTOS = {
   confirmar: 'Confirmar',
   manoCompleta: 'Mano completa: confirma la tirada',
   resolviendo: 'Resolviendo…',
+  /** Línea de información durante la cascada, con la pista de controles: «Resolviendo… · Mantén Espacio: ×4 · …». */
+  resolviendoConPista: (factor: string): string => `Resolviendo… · Mantén Espacio: ${factor} · Intro o clic: saltar`,
   otraRonda: 'Otra ronda (Enter)',
   /** «Ronda N · X ganadas · semilla S · lado L», precedido del jugador si lo hay. */
   informacion: (ronda: number, ganadas: number, semilla: number, lado: number, jugador: string | null = null): string =>
@@ -26,6 +28,8 @@ export const TEXTOS = {
   oleada: (k: number): string => `Oleada ${k} · `,
   puntosDeTirada: (puntos: string): string => ` · +${puntos}`,
   ritmo: (ritmo: string): string => `ritmo ${ritmo}`,
+  /** El ritmo mientras se mantiene Espacio: «ritmo ×1 · Espacio ×4». */
+  ritmoAcelerado: (ritmo: string, factor: string): string => `ritmo ${ritmo} · Espacio ${factor}`,
   errorInicio: 'No se puede empezar la ronda',
   configuracionInvalida: (campo: string, motivo: string): string => `Configuración inválida: ${campo}: ${motivo}.`,
 } as const;

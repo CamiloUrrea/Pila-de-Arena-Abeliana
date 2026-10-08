@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import type { Estado, Evento } from '@pila/core';
-import { construirCascada, factorAceleracion, muestrear } from '../src/cascada.ts';
-import type { Cascada, PasoDerrumbe } from '../src/cascada.ts';
+import { construirCascada, muestrear } from '../src/cascada.ts';
+import type { Cascada, PasoOleada } from '../src/cascada.ts';
+import { CASCADA } from '../src/parametros.ts';
 import { TEMA } from '../src/tema.ts';
 import { jugar } from './bot.ts';
 import type { Tirada } from './bot.ts';
 
 type Celdas = Estado['celdas'];
 const UMBRAL = 4;
+const VECINAS = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const;
 
 /**
  * Oráculo independiente, escrito aparte de `cascada.ts`: simula las oleadas simultáneas sobre una rejilla y devuelve
@@ -25,7 +32,9 @@ function oleadasOraculo(inicial: Celdas, umbral: number): number[][][] {
     const nueva = rejilla.map((f) => [...f]);
     for (const [x, y] of caen) {
       nueva[y]![x]! -= 4;
-      for (const [nx, ny] of [[x, y - 1], [x + 1, y], [x, y + 1], [x - 1, y]] as const) {
+      for (const [dx, dy] of VECINAS) {
+        const nx = x + dx;
+        const ny = y + dy;
         if (nx >= 0 && nx < lado && ny >= 0 && ny < lado) nueva[ny]![nx]! += 1;
       }
     }
@@ -34,7 +43,38 @@ function oleadasOraculo(inicial: Celdas, umbral: number): number[][][] {
   }
 }
 
+/**
+ * Contadores esperados en el instante `t` de una oleada, calculados aparte de `muestrear` y solo con la geometría y
+ * los parámetros: la rejilla al empezar la oleada, menos 4 por cada derrumbe ya hecho, más 1 en cada vecina interior
+ * cuyo grano ya llegó (el derrumbe más el vuelo, por el factor de la oleada).
+ */
+function cargasEsperadas(p: PasoOleada, t: number): number[][] {
+  const lado = p.antes.length;
+  const cargas = p.antes.map((f) => [...f]);
+  const vuelo = CASCADA.vueloGranoMs * p.factor;
+  for (const d of p.derrumbes) {
+    if (d.inicio > t) continue;
+    cargas[d.celda.y]![d.celda.x]! -= 4;
+    for (const [dx, dy] of VECINAS) {
+      const x = d.celda.x + dx;
+      const y = d.celda.y + dy;
+      if (x >= 0 && x < lado && y >= 0 && y < lado && d.inicio + vuelo <= t) cargas[y]![x]! += 1;
+    }
+  }
+  return cargas;
+}
+
+/** Instantes interesantes de una oleada: sus bordes, cada derrumbe y cada llegada, justo antes y justo después. */
+function instantesDe(p: PasoOleada): number[] {
+  const e = 1e-3;
+  const vuelo = CASCADA.vueloGranoMs * p.factor;
+  const ts = [p.inicio, p.finAnticipacion - e, p.inicio + p.duracion / 2, p.finVuelos, p.inicio + p.duracion - e];
+  for (const d of p.derrumbes) ts.push(d.inicio - e, d.inicio, d.inicio + e, d.inicio + vuelo / 2, d.inicio + vuelo - e, d.inicio + vuelo);
+  return ts.filter((t) => t >= p.inicio && t < p.inicio + p.duracion);
+}
+
 const suma = (c: Celdas): number => c.flat().reduce((a, b) => a + b, 0);
+const oleadas = (c: Cascada): PasoOleada[] => c.pasos.filter((p): p is PasoOleada => p.tipo === 'oleada');
 
 function cascadaDe(t: Tirada): Cascada {
   const { lado, umbral } = t.antes.config;
@@ -43,34 +83,37 @@ function cascadaDe(t: Tirada): Cascada {
   return r.valor;
 }
 
-/** Partidas del bot: rejillas de lado 3 a 5, semillas y elecciones aleatorias. */
+/** Partidas del bot: rejillas de lado 3, 4 y 5 (impar, par e impar), semillas y elecciones aleatorias. */
 const arbPartida = fc.record({
-  lado: fc.integer({ min: 3, max: 5 }),
+  lado: fc.constantFrom(3, 4, 5),
   semilla: fc.nat({ max: 0xffffffff }),
   semillaBot: fc.nat({ max: 0xffffffff }),
 });
 
 describe('construirCascada contra el núcleo', () => {
-  it('propiedad: cada Confirmar del bot se reconstruye con las mismas celdas finales, oleadas, movimientos y GranoFuera', () => {
+  it('propiedad: el estado final mostrado es el del núcleo y cada oleada termina como el calendario paralelo', () => {
     fc.assert(
       fc.property(arbPartida, ({ lado, semilla, semillaBot }) => {
         for (const t of jugar(lado, semilla, semillaBot, 8)) {
           const cascada = cascadaDe(t);
           expect(cascada.celdasFinales).toEqual(t.despues.celdas);
           expect(cascada.celdasAntes).toBe(t.antes.celdas);
+          expect(muestrear(cascada, cascada.duracionTotal).celdas).toEqual(t.despues.celdas);
 
+          const [primero] = cascada.pasos;
+          const trasAdicion = primero?.tipo === 'adicion' ? primero.despues : t.antes.celdas;
+          const esperadas = oleadasOraculo(trasAdicion, UMBRAL);
+          const ps = oleadas(cascada);
+          expect(ps.map((p) => p.despues)).toEqual(esperadas);
           const resuelta = t.eventos.find((e) => e.tipo === 'TiradaResuelta');
-          const oleadas = resuelta?.tipo === 'TiradaResuelta' ? resuelta.oleadas : -1;
-          expect(cascada.pasos.filter((p) => p.tipo === 'alerta')).toHaveLength(oleadas);
-          const derrumbes = cascada.pasos.filter((p): p is PasoDerrumbe => p.tipo === 'derrumbe');
-          expect(derrumbes).toHaveLength(oleadas);
-
-          for (const p of derrumbes) {
-            const deLaOleada = t.eventos.filter((e) => 'k' in e && e.k === p.k);
-            expect(p.movimientos).toHaveLength(4 * deLaOleada.filter((e) => e.tipo === 'Derrumbe').length);
-            const fuera = p.movimientos.filter((m) => m.fuera).map((m) => ({ x: m.desde.x, y: m.desde.y, direccion: m.direccion }));
-            const eventosFuera = deLaOleada.flatMap((e) => (e.tipo === 'GranoFuera' ? [{ x: e.x, y: e.y, direccion: e.direccion }] : []));
-            expect(fuera).toEqual(eventosFuera);
+          expect(ps).toHaveLength(resuelta?.tipo === 'TiradaResuelta' ? resuelta.oleadas : -1);
+          // Cada oleada parte de la rejilla con la que terminó la anterior.
+          let anterior = trasAdicion;
+          for (const p of ps) {
+            expect(p.antes).toEqual(anterior);
+            // Y el muestreo, justo al final de sus vuelos, ya muestra su rejilla final.
+            expect(muestrear(cascada, p.finVuelos).celdas).toEqual(p.despues);
+            anterior = p.despues;
           }
         }
       }),
@@ -78,24 +121,55 @@ describe('construirCascada contra el núcleo', () => {
     );
   });
 
-  it('propiedad: las rejillas intermedias coinciden con un oráculo de oleadas independiente', () => {
+  it('propiedad: cada celda se derrumba exactamente las veces que dice el núcleo, y en su oleada', () => {
     fc.assert(
       fc.property(arbPartida, ({ lado, semilla, semillaBot }) => {
         for (const t of jugar(lado, semilla, semillaBot, 8)) {
           const cascada = cascadaDe(t);
-          const [primero] = cascada.pasos;
-          const trasAdicion = primero?.tipo === 'adicion' ? primero.despues : t.antes.celdas;
-          const esperadas = oleadasOraculo(trasAdicion, UMBRAL);
-          const derrumbes = cascada.pasos.filter((p): p is PasoDerrumbe => p.tipo === 'derrumbe');
-          expect(derrumbes.map((p) => p.despues)).toEqual(esperadas);
-          // Cada derrumbe parte de la rejilla anterior, y cada alerta la muestra sin cambios.
-          let anterior = trasAdicion;
-          for (const p of cascada.pasos.slice(primero?.tipo === 'adicion' ? 1 : 0)) {
-            if (p.tipo === 'alerta') expect(p.rejilla).toEqual(anterior);
-            if (p.tipo === 'derrumbe') {
-              expect(p.antes).toEqual(anterior);
-              anterior = p.despues;
-            }
+          const delNucleo = new Map<string, number>();
+          for (const e of t.eventos) if (e.tipo === 'Derrumbe') delNucleo.set(`${e.k}:${e.x},${e.y}`, (delNucleo.get(`${e.k}:${e.x},${e.y}`) ?? 0) + 1);
+          const animados = new Map<string, number>();
+          for (const p of oleadas(cascada)) {
+            for (const d of p.derrumbes) animados.set(`${p.k}:${d.celda.x},${d.celda.y}`, (animados.get(`${p.k}:${d.celda.x},${d.celda.y}`) ?? 0) + 1);
+            // El orden de la animación es una permutación de las celdas de su OleadaIniciada.
+            const iniciada = t.eventos.find((e) => e.tipo === 'OleadaIniciada' && e.k === p.k);
+            const anunciadas = iniciada?.tipo === 'OleadaIniciada' ? iniciada.celdas : [];
+            const ordenar = (cs: readonly { x: number; y: number }[]) => [...cs].map((c) => `${c.x},${c.y}`).sort();
+            expect(ordenar(p.celdas)).toEqual(ordenar(anunciadas));
+            expect(p.derrumbes.map((d) => d.celda)).toEqual(p.celdas);
+            // Cuatro vuelos por derrumbe, y los que salen son exactamente los GranoFuera de la oleada.
+            for (const d of p.derrumbes) expect(d.vuelos).toHaveLength(4);
+            const fuera = p.derrumbes.flatMap((d) => d.vuelos.filter((v) => v.fuera).map((v) => `${v.desde.x},${v.desde.y},${v.direccion}`));
+            const eventosFuera = t.eventos.flatMap((e) => (e.tipo === 'GranoFuera' && e.k === p.k ? [`${e.x},${e.y},${e.direccion}`] : []));
+            expect([...fuera].sort()).toEqual([...eventosFuera].sort());
+          }
+          expect(animados).toEqual(delNucleo);
+        }
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('propiedad: ningún contador mostrado es negativo en ningún instante', () => {
+    fc.assert(
+      fc.property(arbPartida, fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { maxLength: 20 }), ({ lado, semilla, semillaBot }, fracciones) => {
+        for (const t of jugar(lado, semilla, semillaBot, 8)) {
+          const cascada = cascadaDe(t);
+          const instantes = [...oleadas(cascada).flatMap(instantesDe), ...fracciones.map((f) => f * cascada.duracionTotal)];
+          for (const ti of instantes) expect(muestrear(cascada, ti).celdas.flat().every((v) => v >= 0)).toBe(true);
+        }
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('propiedad: a mitad de oleada, cada contador es «al empezar − derrumbes hechos + granos llegados»', () => {
+    fc.assert(
+      fc.property(arbPartida, ({ lado, semilla, semillaBot }) => {
+        for (const t of jugar(lado, semilla, semillaBot, 8)) {
+          const cascada = cascadaDe(t);
+          for (const p of oleadas(cascada)) {
+            for (const ti of instantesDe(p)) expect(muestrear(cascada, ti).celdas).toEqual(cargasEsperadas(p, ti));
           }
         }
       }),
@@ -103,15 +177,22 @@ describe('construirCascada contra el núcleo', () => {
     );
   });
 
-  it('las duraciones de los pasos salen del tema, con la aceleración por oleada, y suman la duración total', () => {
-    const [t] = jugar(3, 2026, 7, 1);
-    if (t === undefined) throw new Error('sin tiradas');
-    const cascada = cascadaDe(t);
-    const { duraciones } = TEMA.animacion;
-    for (const p of cascada.pasos) {
-      expect(p.duracion).toBe(duraciones[p.tipo] * (p.tipo === 'adicion' ? 1 : factorAceleracion(p.k)));
-    }
-    expect(cascada.duracionTotal).toBe(cascada.pasos.reduce((a, p) => a + p.duracion, 0));
+  it('propiedad: en una oleada, las cargas más los granos en vuelo más los que ya salieron suman lo de al empezar', () => {
+    fc.assert(
+      fc.property(arbPartida, ({ lado, semilla, semillaBot }) => {
+        for (const t of jugar(lado, semilla, semillaBot, 8)) {
+          const cascada = cascadaDe(t);
+          for (const p of oleadas(cascada)) {
+            for (const ti of instantesDe(p)) {
+              const cuadro = muestrear(cascada, ti);
+              const salidos = p.salidas.filter((s) => s.llegada <= ti).length;
+              expect(suma(cuadro.celdas) + cuadro.granosEnVuelo.length + salidos).toBe(suma(p.antes));
+            }
+          }
+        }
+      }),
+      { numRuns: 40 },
+    );
   });
 });
 
@@ -148,7 +229,7 @@ describe('construirCascada con eventos escritos a mano', () => {
       [1, 0, 1],
       [0, 1, 0],
     ]);
-    expect(r.ok && r.valor.pasos.map((p) => p.tipo)).toEqual(['alerta', 'derrumbe']);
+    expect(r.ok && r.valor.pasos.map((p) => p.tipo)).toEqual(['oleada']);
   });
 
   it('un derrumbe en una esquina saca dos granos, arriba (y − 1) e izquierda (x − 1)', () => {
@@ -158,8 +239,8 @@ describe('construirCascada con eventos escritos a mano', () => {
       [0, 1],
       [1, 0],
     ]);
-    const derrumbe = r.valor.pasos[1];
-    expect(derrumbe?.tipo === 'derrumbe' && derrumbe.movimientos).toEqual([
+    const oleada = r.valor.pasos[0];
+    expect(oleada?.tipo === 'oleada' && oleada.derrumbes[0]?.vuelos.map(({ desde, hacia, fuera, direccion }) => ({ desde, hacia, fuera, direccion }))).toEqual([
       { desde: { x: 0, y: 0 }, hacia: { x: 0, y: -1 }, fuera: true, direccion: 'arriba' },
       { desde: { x: 0, y: 0 }, hacia: { x: 1, y: 0 }, fuera: false, direccion: 'derecha' },
       { desde: { x: 0, y: 0 }, hacia: { x: 0, y: 1 }, fuera: false, direccion: 'abajo' },
@@ -242,9 +323,9 @@ describe('muestrear', () => {
     (memo ??= [jugar(3, 2026, 1), jugar(4, 77, 2), jugar(5, 123456, 3)]
       .flat()
       .map(cascadaDe)
-      .filter((c) => c.pasos.some((p) => p.tipo === 'derrumbe')));
+      .filter((c) => c.pasos.some((p) => p.tipo === 'oleada')));
 
-  it('hay cascadas con derrumbes para probar', () => {
+  it('hay cascadas con oleadas para probar', () => {
     expect(cascadas().length).toBeGreaterThan(3);
   });
 
@@ -259,10 +340,13 @@ describe('muestrear', () => {
         celdas: c.celdasFinales,
         granosEnVuelo: [],
         alertas: [],
+        impactos: [],
+        inestables: [],
         adiciones: [],
         popups: [],
         etiqueta: null,
         puntosTirada: c.puntosGanados,
+        temblor: { x: 0, y: 0 },
         terminado: true,
       });
     }
@@ -284,83 +368,110 @@ describe('muestrear', () => {
     }
   });
 
-  it('propiedad: ninguna carga es negativa en ningún instante', () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: cascadas().length - 1 }), fc.double({ min: 0, max: 1, noNaN: true }), (i, f) => {
-        const c = cascadas()[i];
-        if (c === undefined) return;
-        const cuadro = muestrear(c, f * c.duracionTotal);
-        expect(cuadro.celdas.flat().every((v) => v >= 0)).toBe(true);
-      }),
-    );
-  });
-
-  it('en un derrumbe, en instantes interiores, las cargas más los granos en vuelo suman lo de antes del paso', () => {
+  it('en la anticipación la rejilla no cambia y pulsan exactamente las celdas de la oleada, sin impactos ni vuelos', () => {
     for (const c of cascadas()) {
-      let inicio = 0;
-      for (const p of c.pasos) {
-        if (p.tipo === 'derrumbe') {
-          for (const f of [0.001, 0.1, 0.37, 0.5, 0.61, 0.9, 0.999]) {
-            const cuadro = muestrear(c, inicio + f * p.duracion);
-            expect(suma(cuadro.celdas) + cuadro.granosEnVuelo.length).toBe(suma(p.antes));
-            expect(cuadro.granosEnVuelo).toHaveLength(p.movimientos.length);
-            for (const g of cuadro.granosEnVuelo) {
-              expect(g.opacidad).toBeGreaterThan(0);
-              expect(g.opacidad).toBeLessThanOrEqual(1);
-            }
-          }
-        }
-        inicio += p.duracion;
-      }
-    }
-  });
-
-  it('los granos viajan del origen al centro de la vecina, y los de fuera se desvanecen al final', () => {
-    const c = cascadas()[0];
-    if (c === undefined) throw new Error('sin cascada');
-    let inicio = 0;
-    for (const p of c.pasos) {
-      if (p.tipo === 'derrumbe') {
-        const casiAlPrincipio = muestrear(c, inicio + 0.0001 * p.duracion);
-        const casiAlFinal = muestrear(c, inicio + 0.9999 * p.duracion);
-        for (const [j, m] of p.movimientos.entries()) {
-          const a = casiAlPrincipio.granosEnVuelo[j];
-          const b = casiAlFinal.granosEnVuelo[j];
-          expect(a?.x).toBeCloseTo(m.desde.x, 2);
-          expect(a?.y).toBeCloseTo(m.desde.y, 2);
-          if (!m.fuera) {
-            expect(b?.x).toBeCloseTo(m.hacia.x, 2);
-            expect(b?.y).toBeCloseTo(m.hacia.y, 2);
-          } else {
-            expect(b?.opacidad).toBeLessThan(0.01);
-            // Más allá del borde del tablero.
-            const lado = c.celdasAntes.length;
-            const sale = (b?.x ?? 0) < -0.5 || (b?.x ?? 0) > lado - 0.5 || (b?.y ?? 0) < -0.5 || (b?.y ?? 0) > lado - 0.5;
-            expect(sale).toBe(true);
-          }
-        }
-      }
-      inicio += p.duracion;
-    }
-  });
-
-  it('en la alerta la carga no cambia y la intensidad está entre 0 y 1; en la adición hay apariciones', () => {
-    for (const c of cascadas()) {
-      let inicio = 0;
-      for (const p of c.pasos) {
-        const cuadro = muestrear(c, inicio + 0.5 * p.duracion);
-        if (p.tipo === 'alerta') {
-          expect(cuadro.celdas).toEqual(p.rejilla);
-          expect(cuadro.alertas.map((a) => ({ x: a.x, y: a.y }))).toEqual(p.celdas);
+      for (const p of oleadas(c)) {
+        for (const f of [0, 0.3, 0.5, 0.9]) {
+          const cuadro = muestrear(c, p.inicio + f * (p.finAnticipacion - p.inicio));
+          expect(cuadro.celdas).toEqual(p.antes);
+          expect(cuadro.alertas.map(({ x, y }) => ({ x, y }))).toEqual(p.celdas);
           for (const a of cuadro.alertas) {
             expect(a.intensidad).toBeGreaterThanOrEqual(0);
             expect(a.intensidad).toBeLessThanOrEqual(1);
           }
+          expect(cuadro.impactos).toEqual([]);
+          expect(cuadro.granosEnVuelo).toEqual([]);
         }
-        if (p.tipo === 'adicion') expect(cuadro.adiciones.map((a) => ({ x: a.x, y: a.y }))).toEqual(p.celdas);
-        inicio += p.duracion;
+        expect(muestrear(c, p.finAnticipacion).alertas).toEqual([]);
       }
     }
+  });
+
+  it('cada derrumbe lleva su pulso de impacto mientras dura, con un avance de 0 a 1', () => {
+    for (const c of cascadas()) {
+      for (const p of oleadas(c)) {
+        for (const d of p.derrumbes) {
+          const al = muestrear(c, d.inicio).impactos.find((i) => i.x === d.celda.x && i.y === d.celda.y);
+          expect(al?.progreso).toBe(0);
+          const mitad = muestrear(c, d.inicio + d.impacto / 2).impactos.find((i) => i.x === d.celda.x && i.y === d.celda.y);
+          expect(mitad?.progreso).toBeCloseTo(0.5, 9);
+          // Una celda se derrumba una sola vez por oleada: al acabar su pulso ya no está.
+          expect(muestrear(c, d.inicio + d.impacto).impactos.some((i) => i.x === d.celda.x && i.y === d.celda.y)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('los granos viajan del origen al centro de la vecina, y los de fuera se desvanecen al final, más allá del borde', () => {
+    for (const c of cascadas()) {
+      const lado = c.celdasAntes.length;
+      for (const p of oleadas(c)) {
+        for (const d of p.derrumbes) {
+          const duracion = d.vuelos[0]!.llegada - d.inicio;
+          const alSalir = muestrear(c, d.inicio + 1e-4 * duracion).granosEnVuelo;
+          const alLlegar = muestrear(c, d.inicio + 0.9999 * duracion).granosEnVuelo;
+          for (const v of d.vuelos) {
+            expect(alSalir.some((g) => Math.abs(g.x - v.desde.x) < 0.01 && Math.abs(g.y - v.desde.y) < 0.01 && g.fuera === v.fuera)).toBe(true);
+            if (!v.fuera) {
+              expect(alLlegar.some((g) => !g.fuera && Math.abs(g.x - v.hacia.x) < 0.01 && Math.abs(g.y - v.hacia.y) < 0.01)).toBe(true);
+            }
+          }
+          // Los de fuera llegan casi transparentes a su destino, más allá del borde (puede haber en vuelo granos de
+          // otros derrumbes, así que se busca cada uno por su destino).
+          for (const v of d.vuelos.filter((x) => x.fuera)) {
+            const dx = v.hacia.x - v.desde.x;
+            const dy = v.hacia.y - v.desde.y;
+            const destino = { x: v.desde.x + dx * TEMA.animacion.distanciaFuera, y: v.desde.y + dy * TEMA.animacion.distanciaFuera };
+            const g = alLlegar.find((x) => x.fuera && Math.abs(x.x - destino.x) < 0.01 && Math.abs(x.y - destino.y) < 0.01);
+            expect(g?.opacidad).toBeLessThan(0.01);
+            expect(destino.x < -0.5 || destino.x > lado - 0.5 || destino.y < -0.5 || destino.y > lado - 0.5).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('las celdas que alcanzan el umbral en el cuadro pulsan, con intensidad entre 0 y 1; las demás no', () => {
+    for (const c of cascadas()) {
+      for (const p of oleadas(c)) {
+        for (const ti of instantesDe(p)) {
+          const cuadro = muestrear(c, ti);
+          const esperadas = cuadro.celdas.flatMap((fila, y) => fila.flatMap((v, x) => (v >= UMBRAL ? [{ x, y }] : [])));
+          expect(cuadro.inestables.map(({ x, y }) => ({ x, y }))).toEqual(esperadas);
+          for (const i of cuadro.inestables) {
+            expect(i.intensidad).toBeGreaterThanOrEqual(0);
+            expect(i.intensidad).toBeLessThanOrEqual(1);
+          }
+        }
+      }
+    }
+  });
+
+  it('una vecina que llega al umbral por un grano empieza a pulsar justo cuando llega', () => {
+    // Centro con 4 y vecina derecha con 3: tras el derrumbe del centro, la derecha llega a 4 al recibir su grano.
+    const celdas: Celdas = [
+      [0, 0, 0],
+      [0, 4, 3],
+      [0, 0, 0],
+    ];
+    const eventos: Evento[] = [
+      { tipo: 'OleadaIniciada', k: 1, celdas: [{ x: 1, y: 1 }] },
+      { tipo: 'Derrumbe', k: 1, x: 1, y: 1 },
+      { tipo: 'OleadaTerminada', k: 1, derrumbes: 1, granosFuera: 0, puntosGanados: 0 },
+      { tipo: 'OleadaIniciada', k: 2, celdas: [{ x: 2, y: 1 }] },
+      { tipo: 'Derrumbe', k: 2, x: 2, y: 1 },
+      { tipo: 'GranoFuera', k: 2, x: 2, y: 1, direccion: 'derecha', puntos: 150 },
+      { tipo: 'OleadaTerminada', k: 2, derrumbes: 1, granosFuera: 1, puntosGanados: 150 },
+    ];
+    const r = construirCascada(celdas, eventos, 3, UMBRAL, 50);
+    if (!r.ok) throw new Error(r.error.motivo);
+    const p = oleadas(r.valor)[0]!;
+    const llegada = p.derrumbes[0]!.vuelos[0]!.llegada;
+    const derecha = (ti: number) => muestrear(r.valor, ti).inestables.some((i) => i.x === 2 && i.y === 1);
+    expect(muestrear(r.valor, llegada - 1e-3).celdas[1]?.[2]).toBe(3);
+    expect(derecha(llegada - 1e-3)).toBe(false);
+    expect(muestrear(r.valor, llegada).celdas[1]?.[2]).toBe(4);
+    expect(derecha(llegada)).toBe(true);
   });
 
   it('es determinista y no muta la cascada', () => {

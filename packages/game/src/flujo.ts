@@ -14,6 +14,7 @@ export type AccionFlujo =
   | 'confirmar'
   | 'ritmo'
   | 'saltar'
+  | 'acelerar'
   | 'otraRonda'
   | 'copiar';
 
@@ -26,7 +27,7 @@ export function faseDeFlujo({ animando, estado }: { readonly animando: boolean; 
 /** Acciones aceptadas en cada fase; el ritmo y copiar el registro se pueden usar siempre. */
 const PERMITIDAS: Readonly<Record<FaseFlujo, ReadonlySet<AccionFlujo>>> = {
   jugando: new Set<AccionFlujo>(['seleccionar', 'ciclar', 'colocar', 'deshacer', 'confirmar', 'ritmo', 'copiar']),
-  animando: new Set<AccionFlujo>(['saltar', 'ritmo', 'copiar']),
+  animando: new Set<AccionFlujo>(['saltar', 'acelerar', 'ritmo', 'copiar']),
   fin: new Set<AccionFlujo>(['otraRonda', 'ritmo', 'copiar']),
 };
 
@@ -35,7 +36,7 @@ export function permitida(fase: FaseFlujo, accion: AccionFlujo): boolean {
   return PERMITIDAS[fase].has(accion);
 }
 
-/** Qué significa Intro o Espacio en cada fase: confirmar, saltar la animación u otra ronda. */
+/** Qué significa Intro en cada fase: confirmar, saltar la animación u otra ronda. */
 export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
   switch (fase) {
     case 'jugando':
@@ -45,4 +46,15 @@ export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
     case 'fin':
       return 'otraRonda';
   }
+}
+
+/**
+ * Qué significa pulsar Espacio en cada fase: confirmar al jugar, acelerar la cascada mientras se mantiene (también
+ * en sus repeticiones automáticas) y otra ronda al terminar. Fuera de la cascada, una repetición automática no
+ * significa nada (`null`): así, mantener Espacio tras confirmar acelera la cascada sin empezar otra ronda al final.
+ */
+export function interpretarEspacio(fase: FaseFlujo, repetida: boolean): AccionFlujo | null {
+  if (fase === 'animando') return 'acelerar';
+  if (repetida) return null;
+  return fase === 'jugando' ? 'confirmar' : 'otraRonda';
 }

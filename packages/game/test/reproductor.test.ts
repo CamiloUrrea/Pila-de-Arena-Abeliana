@@ -10,9 +10,9 @@ function cascadaReal(): Cascada {
   for (const t of jugar(3, 2026, 1)) {
     const { lado, umbral, multiplicadorPorOleada } = t.antes.config;
     const r = construirCascada(t.antes.celdas, t.eventos, lado, umbral, multiplicadorPorOleada);
-    if (r.ok && r.valor.pasos.some((p) => p.tipo === 'derrumbe')) return r.valor;
+    if (r.ok && r.valor.pasos.some((p) => p.tipo === 'oleada')) return r.valor;
   }
-  throw new Error('sin cascada con derrumbes');
+  throw new Error('sin cascada con oleadas');
 }
 
 const congelar = <T>(valor: T): T => {
@@ -80,8 +80,11 @@ describe('reproductor', () => {
       duracionTotal: 0,
       celdasAntes: [[1]],
       celdasFinales: [[1]],
+      umbral: 4,
       multiplicadorPorOleada: 50,
       puntosGanados: 0,
+      temblores: [],
+      periodoInestable: 500,
     };
     expect(terminado(crearReproductor(vacia))).toBe(true);
   });

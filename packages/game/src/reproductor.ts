@@ -2,6 +2,7 @@
 // un reproductor nuevo; el render solo le pasa el `deltaMS` del ticker.
 import { muestrear } from './cascada.ts';
 import type { Cascada, Cuadro } from './cascada.ts';
+import { CASCADA } from './parametros.ts';
 import { TEMA } from './tema.ts';
 import type { Tema } from './tema.ts';
 
@@ -21,7 +22,7 @@ export function crearReproductor(cascada: Cascada): Reproductor {
 }
 
 /**
- * Avanza `dtMs` milisegundos de reloj a `ritmo` (1 por defecto; el ritmo ajustable llega en T3.3b). Un `dtMs` o un
+ * Avanza `dtMs` milisegundos de reloj a `ritmo` (1 por defecto; ver `ritmoEfectivo`). Un `dtMs` o un
  * ritmo negativo, NaN o infinito cuenta como 0. Tras terminar no cambia nada.
  */
 export function avanzar(rep: Reproductor, dtMs: number, ritmo = 1): Reproductor {
@@ -43,4 +44,13 @@ export function cuadroActual(rep: Reproductor, tema: Tema = TEMA): Cuadro {
 
 export function terminado(rep: Reproductor): boolean {
   return rep.terminado;
+}
+
+/**
+ * Ritmo con el que avanza el reloj de la cascada: el elegido por el jugador, multiplicado por `factor`
+ * (`CASCADA.factorAcelerar`, 4) mientras mantiene Espacio. Solo cambia la velocidad del reloj, nunca lo que se muestra
+ * en cada instante de la cascada.
+ */
+export function ritmoEfectivo(ritmo: number, acelerando: boolean, factor: number = CASCADA.factorAcelerar): number {
+  return acelerando ? ritmo * factor : ritmo;
 }

@@ -97,6 +97,8 @@ describe('describirGrano', () => {
     expect(TEXTOS.manoCompleta).toBe('Mano completa: confirma la tirada');
     expect(TEXTOS.confirmar).toBe('Confirmar');
     expect(TEXTOS.resolviendo).toBe('Resolviendo…');
+    expect(TEXTOS.resolviendoConPista('×4')).toBe('Resolviendo… · Mantén Espacio: ×4 · Intro o clic: saltar');
+    expect(TEXTOS.ritmoAcelerado('×1', '×4')).toBe('ritmo ×1 · Espacio ×4');
     expect(TEXTOS.otraRonda).toBe('Otra ronda (Enter)');
     expect(TEXTOS.informacion(1, 0, 42, 3)).toBe('Ronda 1 · 0 ganadas · semilla 42 · lado 3');
     expect(TEXTOS.informacion(2, 1, 42, 3)).toBe('Ronda 2 · 1 ganada · semilla 42 · lado 3');
