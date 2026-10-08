@@ -229,3 +229,29 @@ describe('contraste del fin de ronda (WCAG)', () => {
     expect(contraste(activo.texto, activo.fondo)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('contraste de la ayuda y de la narración (WCAG)', () => {
+  const { velo } = TEMA.finDeRonda;
+  const { ayuda } = TEMA;
+  const mezclar = (color: number, debajo: number, alfa: number): number =>
+    [16, 8, 0].reduce((acc, s) => acc | (Math.round(((color >> s) & 0xff) * alfa + ((debajo >> s) & 0xff) * (1 - alfa)) << s), 0);
+  // El panel usa el velo del fin sobre la banda central: se mide contra su mezcla sobre el fondo y cada celda.
+  const velos = [colores.fondo, ...colores.carga, colores.inestable].map((debajo) => mezclar(velo.color, debajo ?? 0, velo.opacidad));
+  const peor = (color: number): number => Math.min(...velos.map((v) => contraste(color, v)));
+
+  it('el título, las frases y la pista de cierre del panel contra el velo (al menos 4,5)', () => {
+    expect(peor(ayuda.titulo)).toBeGreaterThanOrEqual(4.5);
+    expect(peor(ayuda.texto)).toBeGreaterThanOrEqual(4.5);
+    expect(peor(ayuda.cierre)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('el botón «?»: discreto pero visible contra el fondo (al menos 1,2) y su signo legible (al menos 4,5)', () => {
+    expect(contraste(ayuda.boton.fondo, colores.fondo)).toBeGreaterThanOrEqual(1.2);
+    expect(contraste(ayuda.boton.texto, ayuda.boton.fondo)).toBeGreaterThanOrEqual(4.5);
+    expect(contraste(ayuda.boton.texto, colores.fondo)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('la narración guiada contra el fondo de la banda inferior (al menos 7)', () => {
+    expect(contraste(ayuda.narracion, colores.fondo)).toBeGreaterThanOrEqual(7);
+  });
+});

@@ -149,10 +149,12 @@ export function disponerMazo(ventana: Ventana, tema: Tema = TEMA): Rect {
 
 export type DisposicionIndicadores = {
   readonly banda: Rect;
-  /** Fila de arriba: semilla y lado (izquierda), etiqueta de cadena (centro) y ritmo (derecha). */
+  /** Fila de arriba: semilla y lado (izquierda), etiqueta de cadena (centro), ritmo y el botón «?» (derecha). */
   readonly semilla: Rect;
   readonly etiqueta: Rect;
   readonly ritmo: Rect;
+  /** Botón discreto de la ayuda, cuadrado, en la esquina superior derecha. */
+  readonly ayuda: Rect;
   /** Fila de abajo: la barra del medidor, su texto «P / M» a la derecha (fuera de la barra) y las tiradas. */
   readonly barra: Rect;
   readonly textoMedidor: Rect;
@@ -187,18 +189,23 @@ export function disponerIndicadores(ventana: Ventana, tema: Tema = TEMA): Dispos
       return r;
     });
   };
-  const [semilla, etiqueta, ritmo] = columnas([0.27, 0.57, 0.16], yArriba, altoArriba);
+  const [semilla, etiqueta, ritmo, zonaAyuda] = columnas([0.27, 0.52, 0.15, 0.06], yArriba, altoArriba);
   const [zonaBarra, textoMedidor, tiradas] = columnas([0.56, 0.22, 0.22], yAbajo, altoAbajo);
   const vacio: Rect = { x: x0, y: yArriba, ancho: 0, alto: 0 };
   // La barra ocupa el centro vertical de su zona, algo más baja que el texto.
   const zona = zonaBarra ?? vacio;
   const altoBarra = zona.alto * 0.6;
   const barra: Rect = { x: zona.x, y: zona.y + (zona.alto - altoBarra) / 2, ancho: zona.ancho, alto: altoBarra };
+  // El botón de ayuda: el mayor cuadrado que cabe en su columna, pegado a la derecha y centrado en vertical.
+  const za = zonaAyuda ?? vacio;
+  const lado = Math.min(za.ancho, za.alto);
+  const ayuda: Rect = { x: za.x + za.ancho - lado, y: za.y + (za.alto - lado) / 2, ancho: lado, alto: lado };
   return {
     banda,
     semilla: semilla ?? vacio,
     etiqueta: etiqueta ?? vacio,
     ritmo: ritmo ?? vacio,
+    ayuda,
     barra,
     textoMedidor: textoMedidor ?? vacio,
     tiradas: tiradas ?? vacio,
@@ -309,4 +316,70 @@ export function disponerPantalla(ventana: Ventana, lado: number, fichas: number,
     indicadores: disponerIndicadores(ventana, tema),
     fin: disponerFinDeRonda(ventana, tema),
   };
+}
+
+/** Si `punto` cae dentro del botón «?» de la ayuda. */
+export function botonAyudaEn(punto: Punto, indicadores: DisposicionIndicadores): boolean {
+  return contiene(indicadores.ayuda, punto);
+}
+
+/** Panel «Cómo se juega»: un velo sobre la banda central con el título, una fila por frase y la pista de cierre. */
+export type DisposicionAyuda = {
+  readonly velo: Rect;
+  readonly titulo: Rect;
+  readonly lineas: readonly Rect[];
+  readonly cierre: Rect;
+};
+
+/**
+ * Dispone el panel de ayuda con `n` frases sobre la banda central, en una columna centrada y escalada con el menor de
+ * sus lados, como el fin de ronda. Una ventana degenerada da tamaños 0, nunca NaN.
+ */
+export function disponerAyuda(ventana: Ventana, n: number, tema: Tema = TEMA): DisposicionAyuda {
+  const velo = repartirBandas(ventana.ancho, ventana.alto, tema).bandaCentral;
+  const margen = Math.min(velo.ancho, velo.alto) * 0.06;
+  const ancho = Math.max(0, velo.ancho - 2 * margen);
+  const alto = Math.max(0, velo.alto - 2 * margen);
+  const filas = Math.max(0, Math.floor(n));
+  // Título de 1,6 filas, `filas` frases y la pista de cierre de 0,8, con un hueco de 0,25 filas entre piezas.
+  const unidades = 1.6 + filas + 0.8 + 0.25 * (filas + 1);
+  const fila = unidades > 0 ? Math.min(alto / unidades, ancho * 0.07) : 0;
+  const hueco = fila * 0.25;
+  let y = velo.y + margen + (alto - fila * unidades) / 2;
+  const pieza = (fraccion: number): Rect => {
+    const r = { x: velo.x + margen, y, ancho, alto: fila * fraccion };
+    y += r.alto + hueco;
+    return r;
+  };
+  const titulo = pieza(1.6);
+  const lineas = Array.from({ length: filas }, () => pieza(1));
+  const cierre = pieza(0.8);
+  return { velo, titulo, lineas, cierre };
+}
+
+/**
+ * La línea de la narración guiada: la línea de información bajo la mano, que durante una cascada no tiene otro uso.
+ * Está fuera del tablero y de la zona de los puntos flotantes (`zonaPopups`), lejos de la etiqueta de cadena (en la
+ * banda superior) y no se mueve con el temblor, que solo desplaza el tablero y los puntos flotantes.
+ */
+export function disponerNarracion(ventana: Ventana, tema: Tema = TEMA): Rect {
+  return disponerMano(ventana, 0, tema).descripcion;
+}
+
+/**
+ * Rectángulo que pueden ocupar los puntos flotantes y el tablero, temblor incluido: el tablero ampliado por lo que se
+ * aleja un punto de su borde (`separacion` y el hueco), su ascenso hacia arriba, la mitad de su texto a la escala
+ * máxima (alto aproximado de 0,6 veces el tamaño de letra hacia arriba y abajo, y 1,8 hacia los lados, para «+12,5»)
+ * y la amplitud del temblor.
+ */
+export function zonaPopups(d: Disposicion, tema: Tema = TEMA, temblorCeldas = 0.06): Rect {
+  const p = tema.animacion.popups;
+  const paso = d.celda + d.hueco;
+  const letra = d.celda * p.tamano * p.escalaMaxima;
+  const fuera = p.separacion * paso + d.hueco / 2 + temblorCeldas * paso;
+  const lados = fuera + 1.8 * letra;
+  const arriba = fuera + p.ascenso * paso + 0.6 * letra;
+  const abajo = fuera + 0.6 * letra;
+  const t = d.tablero;
+  return { x: t.x - lados, y: t.y - arriba, ancho: t.ancho + 2 * lados, alto: t.alto + arriba + abajo };
 }

@@ -65,6 +65,7 @@ async function arrancar(): Promise<void> {
     mostrarRonda: (ronda) => conectada.escena?.mostrarRonda(ronda),
     fijarSesion: (info) => conectada.escena?.fijarSesion(info),
     mostrarMensaje: (texto, error) => conectada.escena?.mostrarMensaje(texto, error),
+    abrirAyuda: () => conectada.escena?.abrirAyuda(),
   };
   const juego = crearJuego({
     parametros: parametros.valor,
@@ -98,6 +99,8 @@ async function arrancar(): Promise<void> {
     alFinDeRonda: j.alFinDeRonda,
     alContinuar: j.alContinuar,
     alCopiar: () => void j.alCopiar(),
+    guiaActiva: j.guiaActiva,
+    alTerminarCascada: j.alTerminarCascada,
   });
   j.iniciar();
 }

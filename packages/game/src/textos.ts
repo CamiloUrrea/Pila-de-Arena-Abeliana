@@ -1,8 +1,9 @@
 // Textos de la interfaz, en español y en un solo sitio. La descripción de cada grano se genera de sus datos
 // (`DEFINICIONES_GRANOS`), de modo que un tipo nuevo tiene texto sin tocar este módulo.
 import { DEFINICIONES_GRANOS } from '@pila/core';
-import type { DefinicionGrano, Estado, MotivoIlegal, TipoGrano } from '@pila/core';
+import type { Config, DefinicionGrano, Estado, MotivoIlegal, TipoGrano } from '@pila/core';
 import type { ErrorAlmacen } from './almacenamiento.ts';
+import { valorGranoFuera } from './cascada.ts';
 import type { ErrorCascada } from './cascada.ts';
 import type { ErrorExportacion } from './exportacion.ts';
 import type { ErrorParametro } from './parametros.ts';
@@ -43,6 +44,8 @@ export const TEXTOS = {
   bandaPractica: (ronda: number, ganadas: number, semilla: number, lado: number, jugador: string | null = null): string =>
     `${jugador === null ? '' : `${jugador} · `}Práctica · ${describirContadorRonda(ronda)} · ${ganadas} ${ganadas === 1 ? 'ganada' : 'ganadas'} · semilla ${semilla} · lado ${lado}`,
   pistaCopiar: 'C: copiar registro',
+  /** El botón discreto de la ayuda, en la esquina superior derecha. */
+  botonAyuda: '?',
   registroCopiado: (rondas: number): string => `Registro copiado: ${rondas} ${rondas === 1 ? 'ronda' : 'rondas'}`,
   copiaFallida: (motivo: string): string => `No se pudo copiar el registro: ${motivo}`,
   /** Partes de la etiqueta de cadena «Oleada k · ×m · +P»; el multiplicador va aparte para resaltarlo. */
@@ -323,4 +326,61 @@ export function describirSesionPartidas(resumen: ResumenSesion, rondas: number):
 /** «Sesión: 2 de 3 ganadas · racha 1 · mejor racha 2». */
 export function describirSesion(resumen: ResumenSesion): string {
   return `Sesión: ${resumen.ganadas} de ${resumen.rondas} ganadas · racha ${resumen.rachaActual} · mejor racha ${resumen.mejorRacha}`;
+}
+
+/** «×1», «×1,5», «×2»: el multiplicador de la oleada `k`, el valor de un grano que sale en ella en puntos. */
+export function describirMultiplicador(k: number, multiplicadorPorOleada: number): string {
+  return `×${formatearPuntos(valorGranoFuera(k, multiplicadorPorOleada))}`;
+}
+
+/** Textos del panel «Cómo se juega». */
+export type TextosAyuda = {
+  readonly titulo: string;
+  /** Cinco frases cortas, en el orden en que se juega. */
+  readonly lineas: readonly string[];
+  /** Cómo se cierra. */
+  readonly cierre: string;
+};
+
+/**
+ * Panel «Cómo se juega», generado de la configuración de la ronda: cada número (granos de la mano, umbral, valor de
+ * los granos que salen en cada oleada, meta y tiradas) sale de `config` y de la fórmula del núcleo
+ * (`valorGranoFuera`), nunca escrito a mano. Cada frase sigue la especificación del núcleo (ver docs/cliente.md).
+ */
+export function describirAyuda(config: Config): TextosAyuda {
+  const { tamanoMano, umbral, multiplicadorPorOleada: m, meta, tiradas } = config;
+  const multiplicadores = [1, 2, 3].map((k) => describirMultiplicador(k, m)).join(', ');
+  return {
+    titulo: 'Cómo se juega',
+    lineas: [
+      `Coloca los ${tamanoMano} granos de tu mano: elige uno y toca una celda. Con la mano completa, pulsa Confirmar.`,
+      `Una celda con ${umbral} granos o más explota: da 1 grano a cada una de sus 4 vecinas (arriba, abajo, izquierda y derecha).`,
+      `Los granos que caen fuera de la rejilla suman puntos: ${formatearPuntos(valorGranoFuera(1, m))} cada uno en la primera oleada.`,
+      `Si una vecina llega a ${umbral}, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ${multiplicadores}…`,
+      `Ganas la ronda si al terminar una tirada llevas ${formatearPuntos(meta)} puntos o más. Tienes ${tiradas} ${tiradas === 1 ? 'tirada' : 'tiradas'}.`,
+    ],
+    cierre: 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
+  };
+}
+
+/** Las frases de la narración de una cascada guiada, generadas de la configuración. */
+export type TextosNarracion = {
+  /** En la anticipación de la primera oleada. */
+  readonly explotan: string;
+  /** En el primer derrumbe. */
+  readonly reparten: string;
+  /** Cuando sale el primer grano de la rejilla, en la oleada `k`. */
+  readonly puntos: (k: number) => string;
+  /** Al empezar la segunda oleada. */
+  readonly cadena: string;
+};
+
+/** Frases de la narración guiada: el umbral y el valor de los granos de cada oleada salen de la configuración. */
+export function textosNarracion(umbral: number, multiplicadorPorOleada: number): TextosNarracion {
+  return {
+    explotan: `Estas celdas tienen ${umbral} granos o más: van a explotar`,
+    reparten: 'Cada una da 1 grano a cada vecina',
+    puntos: (k) => `Los granos que salen del tablero suman puntos: +${formatearPuntos(valorGranoFuera(k, multiplicadorPorOleada))} cada uno`,
+    cadena: `Otra vez hay celdas con ${umbral} o más: segunda oleada, ¡cadena! Ahora cada grano que sale vale ${describirMultiplicador(2, multiplicadorPorOleada)}`,
+  };
 }

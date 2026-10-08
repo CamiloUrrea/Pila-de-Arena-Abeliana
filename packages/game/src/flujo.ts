@@ -7,11 +7,12 @@ import type { EstadoPartida } from './partida.ts';
 /**
  * `jugando`: se colocan granos; `animando`: hay una cascada en curso. Con la ronda terminada: `fin` en modo práctica
  * (otra ronda suelta); y en una partida, `rondaGanada` (se puede seguir), `partidaPerdida` o `partidaGanada`.
+ * `ayuda`: el panel «Cómo se juega» está abierto y tapa todo lo demás (la cascada se detiene mientras tanto).
  */
-export type FaseFlujo = 'jugando' | 'animando' | 'fin' | 'rondaGanada' | 'partidaPerdida' | 'partidaGanada';
+export type FaseFlujo = 'jugando' | 'animando' | 'fin' | 'rondaGanada' | 'partidaPerdida' | 'partidaGanada' | 'ayuda';
 
 /** Todas las fases, en orden, para recorrerlas. */
-export const FASES_FLUJO: readonly FaseFlujo[] = ['jugando', 'animando', 'fin', 'rondaGanada', 'partidaPerdida', 'partidaGanada'];
+export const FASES_FLUJO: readonly FaseFlujo[] = ['jugando', 'animando', 'fin', 'rondaGanada', 'partidaPerdida', 'partidaGanada', 'ayuda'];
 
 /** Acciones de entrada de la interfaz, ya traducidas de teclas y clics. */
 export type AccionFlujo =
@@ -26,7 +27,9 @@ export type AccionFlujo =
   | 'otraRonda'
   | 'siguienteRonda'
   | 'nuevaPartida'
-  | 'copiar';
+  | 'copiar'
+  | 'abrirAyuda'
+  | 'cerrarAyuda';
 
 /**
  * `animando` si hay una cascada en curso; si no, `jugando` mientras la ronda está en `colocando`. Con la ronda
@@ -37,11 +40,15 @@ export function faseDeFlujo({
   animando,
   estado,
   partida = null,
+  ayuda = false,
 }: {
   readonly animando: boolean;
   readonly estado: Estado;
   readonly partida?: EstadoPartida | null;
+  /** Si el panel de ayuda está abierto: entonces la fase es `ayuda`, pase lo que pase debajo. */
+  readonly ayuda?: boolean;
 }): FaseFlujo {
+  if (ayuda) return 'ayuda';
   if (animando) return 'animando';
   if (estado.fase === 'colocando') return 'jugando';
   if (partida === null) return 'fin';
@@ -57,14 +64,18 @@ export function faseDeFlujo({
   }
 }
 
-/** Acciones aceptadas en cada fase; el ritmo y copiar el registro se pueden usar siempre. */
+/**
+ * Acciones aceptadas en cada fase. Fuera de la ayuda, el ritmo, copiar el registro y abrir la ayuda se pueden usar
+ * siempre; con la ayuda abierta, solo cerrarla: la partida no recibe ningún otro gesto.
+ */
 const PERMITIDAS: Readonly<Record<FaseFlujo, ReadonlySet<AccionFlujo>>> = {
-  jugando: new Set<AccionFlujo>(['seleccionar', 'ciclar', 'colocar', 'deshacer', 'confirmar', 'ritmo', 'copiar']),
-  animando: new Set<AccionFlujo>(['saltar', 'acelerar', 'ritmo', 'copiar']),
-  fin: new Set<AccionFlujo>(['otraRonda', 'ritmo', 'copiar']),
-  rondaGanada: new Set<AccionFlujo>(['siguienteRonda', 'ritmo', 'copiar']),
-  partidaPerdida: new Set<AccionFlujo>(['nuevaPartida', 'ritmo', 'copiar']),
-  partidaGanada: new Set<AccionFlujo>(['nuevaPartida', 'ritmo', 'copiar']),
+  jugando: new Set<AccionFlujo>(['seleccionar', 'ciclar', 'colocar', 'deshacer', 'confirmar', 'ritmo', 'copiar', 'abrirAyuda']),
+  animando: new Set<AccionFlujo>(['saltar', 'acelerar', 'ritmo', 'copiar', 'abrirAyuda']),
+  fin: new Set<AccionFlujo>(['otraRonda', 'ritmo', 'copiar', 'abrirAyuda']),
+  rondaGanada: new Set<AccionFlujo>(['siguienteRonda', 'ritmo', 'copiar', 'abrirAyuda']),
+  partidaPerdida: new Set<AccionFlujo>(['nuevaPartida', 'ritmo', 'copiar', 'abrirAyuda']),
+  partidaGanada: new Set<AccionFlujo>(['nuevaPartida', 'ritmo', 'copiar', 'abrirAyuda']),
+  ayuda: new Set<AccionFlujo>(['cerrarAyuda']),
 };
 
 /** Si la acción se acepta en la fase. Cualquier combinación que no esté en la tabla se rechaza. */
@@ -87,6 +98,7 @@ export function accionContinuar(fase: FaseFlujo): AccionFlujo | null {
       return 'nuevaPartida';
     case 'jugando':
     case 'animando':
+    case 'ayuda':
       return null;
   }
 }
@@ -99,8 +111,18 @@ export function esFinDeRonda(fase: FaseFlujo): boolean {
   return accionContinuar(fase) !== null;
 }
 
-/** Qué significa Intro en cada fase: confirmar, saltar la animación o continuar (`accionContinuar`). */
+/**
+ * Qué hacen la tecla de ayuda (H o ?) y Escape: H abre la ayuda en cualquier fase y la cierra si está abierta; Escape
+ * solo la cierra. Fuera de la ayuda, Escape no hace nada (`null`).
+ */
+export function interpretarAyuda(fase: FaseFlujo, tecla: 'ayuda' | 'escape'): AccionFlujo | null {
+  if (fase === 'ayuda') return 'cerrarAyuda';
+  return tecla === 'ayuda' ? 'abrirAyuda' : null;
+}
+
+/** Qué significa Intro en cada fase: confirmar, saltar la animación, continuar (`accionContinuar`) o cerrar la ayuda. */
 export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
+  if (fase === 'ayuda') return 'cerrarAyuda';
   if (fase === 'jugando') return 'confirmar';
   if (fase === 'animando') return 'saltar';
   return accionContinuar(fase) ?? 'confirmar';
@@ -113,6 +135,7 @@ export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
  */
 export function interpretarEspacio(fase: FaseFlujo, repetida: boolean): AccionFlujo | null {
   if (fase === 'animando') return 'acelerar';
+  if (fase === 'ayuda') return repetida ? null : 'cerrarAyuda';
   if (repetida) return null;
   return interpretarAceptar(fase);
 }

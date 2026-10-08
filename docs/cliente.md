@@ -25,6 +25,7 @@ La compilación usa una base relativa (`base: './'` en `vite.config.ts`): `dist/
 | `jugador` | De 1 a 24 caracteres entre letras (también acentuadas), cifras, espacio, guion y guion bajo; no solo espacios. | Sin jugador. |
 | `ritmo` | Uno de los ritmos permitidos: 0,25, 0,5, 0,75, 1, 1,5, 2, 3 o 4, con punto o con coma decimal (`0.5` o `0,5`). | 1. |
 | `temblor` | `0` (apagado) o `1` (encendido): el temblor de pantalla tras las oleadas grandes. Aunque valga `1`, se apaga si el sistema pide reducir el movimiento (`prefers-reduced-motion: reduce`). | 1. |
+| `guia` | `1` (siempre) o `0` (nunca): fuerza la guía de las primeras cascadas, para probarla. | Sin él, guiadas las primeras 3 cascadas que haya visto este navegador. |
 
 Por ejemplo, `http://localhost:5173/?semilla=2026&ronda=4&ritmo=0.5` (una partida desde la ronda 4, en 6×6) o `http://localhost:5173/?lado=4` (práctica en 4×4). Un parámetro presente pero inválido (vacío, negativo, decimal donde no se admite, fuera de rango, un ritmo que no está en la lista o no numérico), o `ronda` junto a `lado`, no arranca el juego: la página muestra un mensaje en español con cada error. Los parámetros desconocidos se ignoran. En una partida, cada ronda se crea con la configuración de su ronda en la curva del núcleo (`configDeRonda`) y su semilla derivada; en práctica, con `crearRonda({ ...CONFIG_INICIAL, lado }, semilla)`. Si el núcleo rechaza la configuración, también se muestra el error.
 
@@ -44,6 +45,8 @@ Por ejemplo, `http://localhost:5173/?semilla=2026&ronda=4&ritmo=0.5` (una partid
 | Durante la cascada: mantener `Espacio` | Acelera la cascada ×4 mientras se mantiene (`CASCADA.factorAcelerar`); al soltarlo, o si la ventana pierde el foco, vuelve al ritmo elegido. La línea de información lo recuerda («Resolviendo… · Mantén Espacio: ×4 · Intro o clic: saltar») y, mientras se acelera, el ritmo de la banda superior dice «ritmo ×1 · Espacio ×4». No cambia nada de lo que se muestra, solo la velocidad del reloj. |
 | Con la ronda terminada: clic o toque en el botón del fin, `Intro`, `Espacio`, `r` o `R` | Continúa: «Siguiente ronda (N×N)» tras ganar una ronda de la partida, «Nueva partida» al terminarla (ganada o perdida) y «Otra ronda» en modo práctica. |
 | `c` o `C` | Copia al portapapeles el registro local de todas las rondas guardadas, en CSV. Funciona en cualquier fase. |
+| `h`, `H` o `?`, o clic en el botón «?» de la esquina superior derecha | Abre el panel «Cómo se juega» en cualquier fase (también durante una cascada, que se detiene). `h`, `H` o `?` lo cierran si está abierto. |
+| Con la ayuda abierta: `Intro`, `Espacio`, `Escape` o cualquier clic | Cierra la ayuda. Ningún otro gesto llega a la partida. |
 | `+` (o `=`) o `-` | Sube o baja el ritmo de la animación al siguiente valor permitido. `=` es un alias de `+`, porque en muchos teclados es la misma tecla sin Mayúsculas. Funciona en cualquier momento, también durante la cascada. |
 | Pasar el ratón por una celda | Vista previa de la colocación candidata (ver más abajo). |
 
@@ -75,6 +78,30 @@ El cursor es una mano sobre las celdas cuando hay un grano seleccionado, sobre l
 **Ritmo.** El ritmo multiplica el tiempo de la animación: con ×2 dura la mitad y con ×0,5, el doble. Empieza en el de la URL (`?ritmo=`, 1 por defecto) y cambia con `+` y `-` entre los valores permitidos (0,25, 0,5, 0,75, 1, 1,5, 2, 3 y 4); en los extremos se queda. Se muestra siempre a la derecha de la banda superior («ritmo ×1»).
 
 **Aceleración progresiva.** Las cascadas largas van acelerando: todos los tiempos de la oleada `k` (anticipación, intervalo entre celdas, vuelo, impacto, pausa, presupuesto, vida de los puntos flotantes y temblor) se multiplican por `max(0,4; 0,9^(k − 1))`. La oleada 1 va a la duración base, cada oleada dura un 10 % menos que la anterior y desde la décima ninguna baja del 40 %. La adición no se acelera. El ritmo, y el ×4 de Espacio, se aplican además, sobre el reloj.
+
+**Ayuda «Cómo se juega» (T3.8a).** Un panel sobre el tablero, con el mismo velo que el fin de ronda, explica las reglas en cinco frases. Las genera `describirAyuda(config)` (en `textos.ts`) con la configuración de la ronda mostrada: el tamaño de la mano, el umbral, el valor de los granos que salen en cada oleada (con `valorGranoFuera`, la fórmula del núcleo), la meta y las tiradas salen de la configuración, nunca escritos a mano. Con la configuración de la ronda 1:
+
+1. «Coloca los 5 granos de tu mano: elige uno y toca una celda. Con la mano completa, pulsa Confirmar.»
+2. «Una celda con 4 granos o más explota: da 1 grano a cada una de sus 4 vecinas (arriba, abajo, izquierda y derecha).»
+3. «Los granos que caen fuera de la rejilla suman puntos: 1 cada uno en la primera oleada.»
+4. «Si una vecina llega a 4, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ×1, ×1,5, ×2…»
+5. «Ganas la ronda si al terminar una tirada llevas 50 puntos o más. Tienes 5 tiradas.»
+
+Debajo, la pista «Intro, Escape o clic: cerrar · H o ?: volver a abrir». Se abre sola la primera vez que se abre el juego en este navegador (la bandera `pila-arena-abeliana:ayudaVista` en `localStorage`; si el almacén falla, una vez por sesión), y siempre con `H`, `?` o el botón «?» de la esquina superior derecha. Mientras está abierto, la cascada en curso se detiene y la partida no recibe ningún otro gesto. Su disposición la da `disponerAyuda(ventana, frases)` y la del botón, `disponerIndicadores(ventana).ayuda` (la fila de arriba de la banda superior pasa a repartirse 27 %, 52 %, 15 % y 6 %). Los colores están en `TEMA.ayuda` y entran en las pruebas de contraste.
+
+**Primeras cascadas guiadas (T3.8a).** Mientras este navegador haya visto menos de `GUIA.cascadas` cascadas (3; el contador `pila-arena-abeliana:cascadasVistas` en `localStorage`, o en memoria si el almacén falla), la cascada va guiada:
+
+- **Más lenta:** todos sus tiempos (la adición, y en cada oleada la anticipación, los intervalos, los vuelos, los impactos, la pausa, el presupuesto, los puntos flotantes y el temblor) se dividen por `GUIA.factorRitmo` (0,6), además de la aceleración por oleada; el ritmo de `?ritmo=` y el ×4 de Espacio se siguen aplicando sobre el reloj.
+- **Narrada:** una línea en amarillo bajo la mano (donde fuera de la guía va la pista «Resolviendo… · Mantén Espacio…») cuenta lo que pasa. La narración forma parte de la línea de tiempo pura de la cascada (`Cascada.narraciones`, con instantes de inicio y fin; `Cuadro.narracion` en cada instante), y cada frase sale como mucho una vez por cascada: al empezar la primera oleada, «Estas celdas tienen 4 granos o más: van a explotar»; en el primer derrumbe, «Cada una da 1 grano a cada vecina»; cuando el primer grano sale del tablero, «Los granos que salen del tablero suman puntos: +1 cada uno» (con el valor de la oleada en que sale); y al empezar la segunda oleada, si la hay, «Otra vez hay celdas con 4 o más: segunda oleada, ¡cadena! Ahora cada grano que sale vale ×1,5». Las genera `textosNarracion(umbral, multiplicadorPorOleada)`. Si una frase llega antes de que la anterior lleve `GUIA.narracionMinimaMs` (1400 ms de la cascada) a la vista, espera; cada frase dura hasta la siguiente y la última, `GUIA.narracionFinalMs` (2200 ms), lo que puede alargar la cascada un poco tras su última oleada.
+
+La línea de la narración (`disponerNarracion(ventana)`) es la línea de información bajo la mano: está fuera del tablero y de la zona que pueden ocupar los puntos flotantes con el temblor (`zonaPopups`), en otra banda que la etiqueta de cadena, y no se mueve con el temblor; una prueba lo comprueba para los lados 3 a 6 y varias ventanas. Cada cascada con alguna oleada, entera o saltada, suma una al contador al terminar; las que solo suman los granos colocados no cuentan, porque no enseñan ninguna explosión. `?guia=1` y `?guia=0` fuerzan o quitan la guía (`guiaActiva`). Las preferencias se leen y se escriben con `crearPreferencias(almacen)` (`preferencias.ts`), que nunca lanza: un valor corrupto cuenta como 0.
+
+| Parámetro (`GUIA`, en `parametros.ts`) | Valor | Qué controla |
+| --- | --- | --- |
+| `cascadas` | 3 | Cascadas guiadas al empezar. |
+| `factorRitmo` | 0,6 | Velocidad de las cascadas guiadas (duran 1/0,6 ≈ 1,67 veces más). |
+| `narracionMinimaMs` | 1400 | Lo mínimo que se ve cada frase antes de la siguiente. |
+| `narracionFinalMs` | 2200 | Lo que se ve la última frase. |
 
 **Partida.** Una partida tiene las rondas de la curva del núcleo (`CURVA_PARTIDA`: 8, con lados 3, 4, 5, 6, 6, 6, 6 y 6 y la meta de cada una; ver [`simulador.md`](simulador.md)). El cliente lee de la curva el número de rondas, el lado y la configuración de cada ronda; no supone 8 en ninguna parte. Cuando acaba la cascada de la tirada que termina la ronda, un velo sobre el tablero muestra el fin:
 
@@ -112,6 +139,7 @@ El controlador habla con la escena solo por la **interfaz de escena** `EscenaJue
 | `mostrarRonda({ ui, partida })` | Empieza a mostrar la ronda: su estado (con su configuración, y con ella su lado) y su partida (`null` en práctica). Borra cualquier cascada o mensaje pendiente, pone el medidor sin animación y lo redibuja todo con el lado de la ronda. |
 | `fijarSesion({ banda, linea, resumen })` | El texto de la banda superior, la línea de estadísticas del fin y el resumen de la partida. |
 | `mostrarMensaje(texto, error?)` | Un aviso en la línea de información. |
+| `abrirAyuda()` | Abre el panel «Cómo se juega» con la configuración de la ronda mostrada. |
 
 Lo que necesita del navegador lo recibe inyectado: el `Almacen` (en el navegador, `localStorage`) y el `EntornoJuego` (reloj, fecha, semilla aleatoria, cambiar la semilla de la URL y copiar al portapapeles). `main.ts` es solo el pegamento: lee los parámetros, crea el controlador con esos dobles reales, crea la escena con sus avisos y llama a `iniciar`.
 
@@ -123,16 +151,20 @@ Lo que necesita del navegador lo recibe inyectado: el `Almacen` (en el navegador
 
 **Fases del flujo.** `flujo.ts` es la única fuente de verdad de qué entrada se acepta. `faseDeFlujo({ animando, estado, partida })` da `animando` si hay una cascada en curso; si no, `jugando` mientras la ronda está en `colocando`. Con la ronda terminada: `fin` en modo práctica (sin partida) y, en una partida, `rondaGanada`, `partidaPerdida` o `partidaGanada`, según `terminarRonda` (así la fase es correcta aunque la partida aún no se haya actualizado con el resultado). El render traduce cada tecla y cada clic a una acción y la pasa por `permitida(fase, accion)`:
 
-| Acción | `jugando` | `animando` | `fin` | `rondaGanada` | `partidaPerdida` | `partidaGanada` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Seleccionar, ciclar, colocar, deshacer, confirmar | Sí | No | No | No | No | No |
-| Saltar la animación | No | Sí | No | No | No | No |
-| Acelerar (mantener Espacio) | No | Sí | No | No | No | No |
-| Otra ronda | No | No | Sí | No | No | No |
-| Siguiente ronda | No | No | No | Sí | No | No |
-| Nueva partida | No | No | No | No | Sí | Sí |
-| Ritmo | Sí | Sí | Sí | Sí | Sí | Sí |
-| Copiar el registro | Sí | Sí | Sí | Sí | Sí | Sí |
+| Acción | `jugando` | `animando` | `fin` | `rondaGanada` | `partidaPerdida` | `partidaGanada` | `ayuda` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Seleccionar, ciclar, colocar, deshacer, confirmar | Sí | No | No | No | No | No | No |
+| Saltar la animación | No | Sí | No | No | No | No | No |
+| Acelerar (mantener Espacio) | No | Sí | No | No | No | No | No |
+| Otra ronda | No | No | Sí | No | No | No | No |
+| Siguiente ronda | No | No | No | Sí | No | No | No |
+| Nueva partida | No | No | No | No | Sí | Sí | No |
+| Ritmo | Sí | Sí | Sí | Sí | Sí | Sí | No |
+| Copiar el registro | Sí | Sí | Sí | Sí | Sí | Sí | No |
+| Abrir la ayuda | Sí | Sí | Sí | Sí | Sí | Sí | No |
+| Cerrar la ayuda | No | No | No | No | No | No | Sí |
+
+Con el panel de ayuda abierto, `faseDeFlujo({ …, ayuda: true })` es `ayuda` pase lo que pase debajo, y solo se acepta cerrarla. `interpretarAyuda(fase, tecla)` traduce `H`/`?` (abrir, o cerrar si está abierta) y `Escape` (solo cerrar).
 
 `accionContinuar(fase)` es lo que hacen el botón del fin y `R`: otra ronda en `fin`, siguiente ronda en `rondaGanada` y nueva partida en `partidaPerdida` y `partidaGanada` (`null` fuera de un fin). `interpretarAceptar(fase)` decide qué significa `Intro`: confirmar en `jugando`, saltar en `animando` y continuar en un fin. `interpretarEspacio(fase, repetida)` hace lo mismo con `Espacio`, salvo en `animando`, donde significa acelerar (también en sus repeticiones automáticas); fuera de la cascada una repetición automática no significa nada. Un clic durante la cascada es «saltar» esté donde esté; con la ronda terminada, solo responde el botón del fin.
 
@@ -163,7 +195,8 @@ La lógica de presentación son funciones puras, sin PixiJS ni DOM, que se prueb
 | `src/previsualizacion.ts` | `calcularPrevistas(estado)`: la rejilla proyectada y los granos previstos por celda. `calcularPrevistasConCandidata(estado, indice, celda)`: lo mismo con una colocación hipotética más, y aparte lo que añade solo ella. | Sí |
 | `src/disposicion.ts` | `disponer(ancho, alto, lado)`: la geometría de las bandas y de cada celda. `disponerMano(ventana, n)`: las fichas, la descripción y los botones. `disponerPantalla(ventana, lado, fichas)`: toda la disposición de una ronda. `celdaEn`, `fichaEn`, `botonConfirmarEn`, `botonDeshacerEn` y `botonContinuarEn`: qué hay bajo un punto. | Sí |
 | `src/vista.ts` | `describirCeldas(celdas, umbral, previstas?, candidatas?)`: posición lógica, carga, puntos sólidos, fantasma y de la candidata, número de respaldo, colores e inestabilidad actual, prevista y prevista solo por la candidata de cada celda. Recibe matrices, no el estado, para reutilizarla en las animaciones. | Sí |
-| `src/juego.ts` | `crearJuego`: el controlador del juego (fin de ronda, continuar, registro y sesión) sobre la interfaz de escena `EscenaJuego`, un `Almacen` y un `EntornoJuego` inyectados. `continuacionValida`. Los tipos `Ronda`, `InfoSesion` y `Continuacion`. | Sí (con la escena, el almacén y el entorno inyectados) |
+| `src/preferencias.ts` | `crearPreferencias(almacen)`: si ya se vio la ayuda y cuántas cascadas se han visto, guardadas en el almacén o, si falla, en memoria. `leerContador`. | Sí (con el almacén inyectado) |
+| `src/juego.ts` | `crearJuego`: el controlador del juego (fin de ronda, continuar, registro, sesión, ayuda de la primera visita y guía de las primeras cascadas) sobre la interfaz de escena `EscenaJuego`, un `Almacen` y un `EntornoJuego` inyectados. `continuacionValida`. Los tipos `Ronda`, `InfoSesion` y `Continuacion`. | Sí (con la escena, el almacén y el entorno inyectados) |
 | `src/render.ts` | `crearEscena(contenedor, opciones)`: crea la aplicación de PixiJS ajustada a la ventana y a la densidad de píxeles, cumple `EscenaJuego` (`mostrarRonda`, `fijarSesion` y `mostrarMensaje`), atiende el puntero y el teclado, reproduce las cascadas con el ticker y redibuja tras cada acción, en cada cuadro de una cascada y al redimensionar. Es el único módulo que importa PixiJS. | No |
 | `src/main.ts` | Punto de entrada y pegamento: lee los parámetros, crea el controlador del juego y la escena y los conecta, o muestra el error. | No |
 

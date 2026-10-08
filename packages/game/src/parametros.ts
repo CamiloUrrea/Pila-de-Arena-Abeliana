@@ -96,6 +96,38 @@ export const CASCADA: ParametrosCascada = {
 };
 
 /**
+ * Guía de las primeras cascadas (T3.8a): mientras la persona haya visto menos de `cascadas` cascadas, van más lentas
+ * y con una línea narrada que explica lo que pasa.
+ */
+export type ParametrosGuia = {
+  /** Cascadas guiadas al empezar. Más alto: más tiempo con la explicación; más bajo: se pierde antes. */
+  readonly cascadas: number;
+  /**
+   * Factor de ritmo de las cascadas guiadas (0,6: el 60 % de la velocidad, que dura 1/0,6 ≈ 1,67 veces más). Se
+   * combina con `?ritmo=`, con Espacio y con la aceleración por oleada. Más bajo: más lento y fácil de seguir.
+   */
+  readonly factorRitmo: number;
+  /**
+   * Tiempo mínimo que se ve cada frase de la narración antes de dar paso a la siguiente, en milisegundos de la
+   * cascada. Más alto: se leen mejor, pero cada frase llega más tarde respecto a lo que cuenta.
+   */
+  readonly narracionMinimaMs: number;
+  /** Lo que se ve la última frase. Más alto: da tiempo a leerla aunque la cascada sea corta. */
+  readonly narracionFinalMs: number;
+};
+
+export const GUIA: ParametrosGuia = { cascadas: 3, factorRitmo: 0.6, narracionMinimaMs: 1400, narracionFinalMs: 2200 };
+
+/**
+ * Si la próxima cascada va guiada: `?guia=1` la fuerza siempre, `?guia=0` la quita siempre y, sin `?guia=`, va guiada
+ * mientras se hayan visto menos de `GUIA.cascadas` cascadas.
+ */
+export function guiaActiva(guiaUrl: boolean | null, cascadasVistas: number, parametros: ParametrosGuia = GUIA): boolean {
+  if (guiaUrl !== null) return guiaUrl;
+  return cascadasVistas < parametros.cascadas;
+}
+
+/**
  * Si el temblor está activo: no con `?temblor=0` ni con `prefers-reduced-motion: reduce` (que el navegador pasa
  * como `reducirMovimiento`).
  */
@@ -120,6 +152,8 @@ export type Parametros = {
   readonly ritmo: number;
   readonly jugador: string | null;
   readonly temblor: boolean;
+  /** `?guia=1` (siempre) o `?guia=0` (nunca) fuerza la guía de las primeras cascadas; `null` sin el parámetro. */
+  readonly guia: boolean | null;
 };
 
 /** Longitud máxima de la etiqueta del jugador, en caracteres. */
@@ -127,7 +161,7 @@ export const JUGADOR_MAXIMO = 24;
 
 export type ErrorParametro = {
   readonly tipo: 'ParametroInvalido';
-  readonly campo: 'semilla' | 'lado' | 'ronda' | 'ritmo' | 'jugador' | 'temblor';
+  readonly campo: 'semilla' | 'lado' | 'ronda' | 'ritmo' | 'jugador' | 'temblor' | 'guia';
   /** Texto recibido en la URL, tal cual. */
   readonly recibido: string;
   /** Mensaje para el jugador, en español. */
@@ -168,7 +202,7 @@ function jugadorPermitido(texto: string): string | undefined {
 
 /**
  * Lee `?semilla=<entero 0 a 4294967295>`, `?ronda=<entero 1 al número de rondas de la curva>` o `?lado=<entero 1 a 9>`
- * (modo práctica; no se pueden combinar), `?ritmo=<uno de RITMOS>`, `?jugador=<texto>` y `?temblor=<0 o 1>` de la
+ * (modo práctica; no se pueden combinar), `?ritmo=<uno de RITMOS>`, `?jugador=<texto>`, `?temblor=<0 o 1>` y `?guia=<0 o 1>` de la
  * parte de búsqueda de la URL (con o sin `?`). Un parámetro ausente toma su valor por defecto (`generarSemilla()`, una
  * partida desde la ronda 1, `RITMO_POR_DEFECTO`, sin jugador y con temblor); uno presente pero inválido, incluido el
  * vacío, es un error.
@@ -281,9 +315,24 @@ export function leerParametros(busqueda: string, generarSemilla: () => number): 
     }
   }
 
+  const textoGuia = url.get('guia');
+  let guia: boolean | null = null;
+  if (textoGuia !== null) {
+    if (textoGuia === '0' || textoGuia === '1') {
+      guia = textoGuia === '1';
+    } else {
+      errores.push({
+        tipo: 'ParametroInvalido',
+        campo: 'guia',
+        recibido: textoGuia,
+        mensaje: `La guía debe ser 0 (nunca) o 1 (siempre); se recibió «${textoGuia}».`,
+      });
+    }
+  }
+
   if (errores.length > 0) return { ok: false, errores };
   const modo: Modo = lado === null ? { tipo: 'partida', ronda } : { tipo: 'practica', lado };
-  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), modo, ritmo, jugador, temblor } };
+  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), modo, ritmo, jugador, temblor, guia } };
 }
 
 /** Semilla aleatoria de 32 bits del generador criptográfico (`crypto.getRandomValues`), para inyectarla. */

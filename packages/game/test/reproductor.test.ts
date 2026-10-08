@@ -85,6 +85,8 @@ describe('reproductor', () => {
       puntosGanados: 0,
       temblores: [],
       periodoInestable: 500,
+      guiada: false,
+      narraciones: [],
     };
     expect(terminado(crearReproductor(vacia))).toBe(true);
   });

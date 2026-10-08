@@ -9,6 +9,8 @@ export type AccionTecla =
   | { readonly tipo: 'espacio'; readonly repetida: boolean }
   | { readonly tipo: 'ritmo'; readonly direccion: 1 | -1 }
   | { readonly tipo: 'continuar' }
+  | { readonly tipo: 'ayuda' }
+  | { readonly tipo: 'escape' }
   | { readonly tipo: 'copiar' };
 
 /**
@@ -28,7 +30,7 @@ export type Pulsacion = {
  * `z`, `Z` y Retroceso: deshacer. Intro: aceptar (confirmar, saltar la animación u otra ronda), salvo sus repeticiones
  * automáticas, para que mantenerla no encadene confirmar, saltar y otra ronda. Espacio: `espacio`, con su marca de
  * repetición, porque mantenerlo durante la cascada la acelera (ver `interpretarEspacio`). `+` (o `=`, la misma
- * tecla sin Mayúsculas en muchos teclados) y `-`: subir y bajar el ritmo. `r` y `R`: continuar (otra ronda, siguiente ronda o nueva partida, según la fase). `c` y `C`: copiar el registro. Cualquier otra tecla, o con Ctrl, Alt o Meta pulsado (atajos del sistema y del navegador): `null`.
+ * tecla sin Mayúsculas en muchos teclados) y `-`: subir y bajar el ritmo. `r` y `R`: continuar (otra ronda, siguiente ronda o nueva partida, según la fase). `c` y `C`: copiar el registro. `h`, `H` y `?`: abrir o cerrar la ayuda; Escape: cerrarla. Cualquier otra tecla, o con Ctrl, Alt o Meta pulsado (atajos del sistema y del navegador): `null`.
  * Mayúsculas no cuenta como modificador, para que `Z` y `+` (con Mayúsculas en muchos teclados) funcionen.
  */
 export function accionDeTecla({ tecla, ctrl, alt, meta, repetida = false }: Pulsacion): AccionTecla | null {
@@ -58,6 +60,12 @@ export function accionDeTecla({ tecla, ctrl, alt, meta, repetida = false }: Puls
     case 'c':
     case 'C':
       return { tipo: 'copiar' };
+    case 'h':
+    case 'H':
+    case '?':
+      return { tipo: 'ayuda' };
+    case 'Escape':
+      return { tipo: 'escape' };
     default:
       return null;
   }

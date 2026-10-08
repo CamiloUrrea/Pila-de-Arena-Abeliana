@@ -8,6 +8,7 @@ import type { Almacen } from './almacenamiento.ts';
 import type { EstadoInterfaz } from './controlador.ts';
 import { aCsv } from './exportacion.ts';
 import type { ErrorExportacion } from './exportacion.ts';
+import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
 import { partidaTerminada, resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
@@ -15,6 +16,7 @@ import { cerrarRegistro, marcarPidioOtra, seguimientoNuevo, seguirConfirmacion, 
 import type { RegistroRonda, Seguimiento } from './registro.ts';
 import { empezarJuego, rondaJuegoDePartida } from './rondas.ts';
 import type { RondaJuego } from './rondas.ts';
+import { crearPreferencias } from './preferencias.ts';
 import { resumenSesion } from './sesion.ts';
 import { TEXTOS, describirError, describirSesion, describirSesionPartidas } from './textos.ts';
 
@@ -45,6 +47,8 @@ export type EscenaJuego = {
   readonly fijarSesion: (info: InfoSesion) => void;
   /** Un aviso en la línea de información; `error` lo pinta como error. */
   readonly mostrarMensaje: (texto: string, error?: boolean) => void;
+  /** Abre el panel «Cómo se juega» (con la configuración de la ronda mostrada). */
+  readonly abrirAyuda: () => void;
 };
 
 /** Lo que el controlador usa del navegador, inyectado. */
@@ -72,8 +76,18 @@ export type OpcionesJuego = {
 
 /** Los avisos que la escena da al controlador, más el arranque. */
 export type Juego = {
-  /** Muestra la primera ronda y la sesión, y avisa una vez si el registro guardado no se pudo leer. */
+  /**
+   * Muestra la primera ronda y la sesión, abre la ayuda si la persona no la ha visto nunca (y lo anota), y avisa una
+   * vez si el registro guardado no se pudo leer.
+   */
   readonly iniciar: () => void;
+  /** Si la próxima cascada va guiada (`?guia=` o las primeras `GUIA.cascadas` cascadas vistas). */
+  readonly guiaActiva: () => boolean;
+  /**
+   * Una cascada terminó (entera o saltada). Solo cuentan las que tuvieron alguna oleada: las que solo suman los granos
+   * colocados no enseñan ninguna explosión.
+   */
+  readonly alTerminarCascada: (conOleadas: boolean) => void;
   readonly alConfirmar: (eventos: readonly Evento[]) => void;
   readonly alDeshacer: () => void;
   /** La ronda en curso terminó (tras su última cascada), con su estado final. */
@@ -113,6 +127,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
 
   // Registro local. Si lo guardado no se puede leer, la sesión sigue sin guardar (para no sobrescribirlo) y se avisa
   // una sola vez; las estadísticas en pantalla siguen.
+  const preferencias = crearPreferencias(almacen);
   const leidos = leerRegistros(almacen);
   let registros: RegistroRonda[] = leidos.ok ? leidos.valor : [];
   const guardar = leidos.ok;
@@ -167,7 +182,15 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
     valor: {
       iniciar: () => {
         mostrar();
+        if (!preferencias.ayudaVista()) {
+          escena.abrirAyuda();
+          preferencias.marcarAyudaVista();
+        }
         if (!leidos.ok) avisar(describirError(leidos.error));
+      },
+      guiaActiva: () => guiaActiva(parametros.guia, preferencias.cascadasVistas()),
+      alTerminarCascada: (conOleadas) => {
+        if (conOleadas) preferencias.contarCascada();
       },
       alConfirmar: (eventos) => {
         seguimiento = seguirConfirmacion(seguimiento, eventos);

@@ -393,7 +393,7 @@ const finito = (r: Rect): boolean => [r.x, r.y, r.ancho, r.alto].every(Number.is
 function comprobarIndicadores(ancho: number, alto: number): void {
   const d = disponerIndicadores({ ancho, alto });
   expect(d.banda).toEqual(disponer(ancho, alto, 1).bandaSuperior);
-  const piezas = [d.semilla, d.etiqueta, d.ritmo, d.barra, d.textoMedidor, d.tiradas];
+  const piezas = [d.semilla, d.etiqueta, d.ritmo, d.ayuda, d.barra, d.textoMedidor, d.tiradas];
   for (const r of piezas) {
     expect(finito(r)).toBe(true);
     expect(r.ancho).toBeGreaterThan(0);

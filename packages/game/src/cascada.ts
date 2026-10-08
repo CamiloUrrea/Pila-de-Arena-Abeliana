@@ -5,10 +5,10 @@
 // No usa azar ni reloj. Por la propiedad abeliana, el orden de los derrumbes dentro de una oleada no cambia su
 // resultado: la rejilla al terminar cada oleada es la del calendario paralelo del núcleo.
 import type { Direccion, Estado, Evento } from '@pila/core';
-import { CASCADA } from './parametros.ts';
-import type { ParametrosCascada } from './parametros.ts';
+import { CASCADA, GUIA } from './parametros.ts';
+import type { ParametrosCascada, ParametrosGuia } from './parametros.ts';
 import { TEMA } from './tema.ts';
-import { formatearPuntos } from './textos.ts';
+import { formatearPuntos, textosNarracion } from './textos.ts';
 import type { Curva, Tema } from './tema.ts';
 
 export type Coordenada = { readonly x: number; readonly y: number };
@@ -118,7 +118,14 @@ export type Cascada = {
   readonly temblores: readonly Temblor[];
   /** Período del pulso de las celdas que alcanzan el umbral durante la cascada. */
   readonly periodoInestable: number;
+  /** Si es una cascada guiada (más lenta y narrada). */
+  readonly guiada: boolean;
+  /** Frases de la narración de una cascada guiada, en orden y sin solaparse; vacía si no va guiada. */
+  readonly narraciones: readonly Narracion[];
 };
+
+/** Una frase de la narración guiada, visible en `[inicio, fin)`, en instantes absolutos de la cascada. */
+export type Narracion = { readonly inicio: number; readonly fin: number; readonly texto: string };
 
 /** Los eventos no describen una cascada coherente con la rejilla anterior. */
 export type ErrorCascada = { readonly tipo: 'CascadaInvalida'; readonly motivo: string };
@@ -199,7 +206,9 @@ const copiar = (celdas: Celdas): number[][] => celdas.map((fila) => [...fila]);
  * las adiciones de `AdicionAplicada` y, por oleada, que cada celda de `OleadaIniciada` pierde 4 y envía 1 en cada
  * dirección. Cada `GranoFuera` debe valer `100 + multiplicadorPorOleada × (k − 1)` y los totales de
  * `OleadaTerminada` y `TiradaResuelta` deben cuadrar. Los tiempos de cada oleada salen de `parametros` por
- * `factorAceleracion(k)`. Si los eventos son incoherentes devuelve `CascadaInvalida`. Nunca lanza ni muta la entrada.
+ * `factorAceleracion(k)`. Con `guiada`, todos los tiempos (también la adición) se dividen además por
+ * `guia.factorRitmo` y se añade la narración (`narrar`). Si los eventos son incoherentes devuelve `CascadaInvalida`.
+ * Nunca lanza ni muta la entrada.
  */
 export function construirCascada(
   celdasAntes: Celdas,
@@ -209,6 +218,8 @@ export function construirCascada(
   multiplicadorPorOleada: number,
   tema: Tema = TEMA,
   parametros: ParametrosCascada = CASCADA,
+  guiada = false,
+  guia: ParametrosGuia = GUIA,
 ): R<Cascada> {
   if (!Number.isInteger(lado) || lado < 1) return invalida(`lado no válido: ${lado}`);
   if (!Number.isInteger(multiplicadorPorOleada) || multiplicadorPorOleada < 0) {
@@ -221,6 +232,8 @@ export function construirCascada(
     Number.isInteger(c.x) && Number.isInteger(c.y) && c.x >= 0 && c.x < lado && c.y >= 0 && c.y < lado;
   const pasos: Paso[] = [];
   const temblores: Temblor[] = [];
+  // Una cascada guiada va más lenta: todos sus tiempos se estiran por igual.
+  const escala = guiada ? 1 / guia.factorRitmo : 1;
   let rejilla = copiar(celdasAntes);
   /** Instante en que empieza el paso siguiente. */
   let reloj = 0;
@@ -246,7 +259,7 @@ export function construirCascada(
     afectadas.push({ x: e.x, y: e.y });
   }
   if (afectadas.length > 0) {
-    const duracion = tema.animacion.duraciones.adicion;
+    const duracion = tema.animacion.duraciones.adicion * escala;
     pasos.push({ tipo: 'adicion', inicio: reloj, duracion, antes: rejilla, despues: conAdicion, celdas: afectadas });
     reloj += duracion;
     rejilla = conAdicion;
@@ -272,7 +285,7 @@ export function construirCascada(
     const oleada = reconstruirOleada(rejilla, e.celdas, eventos, i, k, umbral, valorGranoFuera(k, multiplicadorPorOleada), dentro);
     if (!oleada.ok) return oleada;
     i = oleada.valor.siguiente;
-    const paso = temporizarOleada(rejilla, oleada.valor, k, reloj, factorAceleracion(k, tema), parametros);
+    const paso = temporizarOleada(rejilla, oleada.valor, k, reloj, factorAceleracion(k, tema) * escala, parametros);
     pasos.push(paso);
     reloj = paso.inicio + paso.duracion;
     for (const s of paso.salidas) finColas = Math.max(finColas, s.llegada + s.vida);
@@ -293,6 +306,8 @@ export function construirCascada(
 
   const inestable = rejilla.flatMap((fila, y) => fila.flatMap((v, x) => (v >= umbral ? [`(${x}, ${y})`] : [])));
   if (inestable.length > 0) return invalida(`la cascada termina con celdas inestables: ${inestable.join(', ')}`);
+  const narraciones = guiada ? narrar(pasos, umbral, multiplicadorPorOleada, guia) : [];
+  for (const n of narraciones) finColas = Math.max(finColas, n.fin);
   return {
     ok: true,
     valor: {
@@ -305,8 +320,37 @@ export function construirCascada(
       puntosGanados,
       temblores,
       periodoInestable: parametros.periodoInestableMs,
+      guiada,
+      narraciones,
     },
   };
+}
+
+/**
+ * Narración de una cascada guiada, a partir de su línea de tiempo. Cada frase sale como mucho una vez, en el
+ * instante de lo que cuenta: al empezar la primera oleada (sus celdas van a explotar), en el primer derrumbe (cada una
+ * da un grano a cada vecina), cuando el primer grano sale del tablero (suma puntos, con su valor) y al empezar la
+ * segunda oleada, si la hay (la cadena y su multiplicador). Si una frase llega antes de que la anterior lleve
+ * `narracionMinimaMs` a la vista, espera; cada frase dura hasta la siguiente y la última, `narracionFinalMs`.
+ */
+function narrar(pasos: readonly Paso[], umbral: number, multiplicadorPorOleada: number, guia: ParametrosGuia): Narracion[] {
+  const oleadas = pasos.filter((p): p is PasoOleada => p.tipo === 'oleada');
+  const [primera, segunda] = oleadas;
+  if (primera === undefined) return [];
+  const textos = textosNarracion(umbral, multiplicadorPorOleada);
+  const sucesos: { readonly t: number; readonly texto: string }[] = [{ t: primera.inicio, texto: textos.explotan }];
+  const derrumbe = primera.derrumbes[0];
+  if (derrumbe !== undefined) sucesos.push({ t: derrumbe.inicio, texto: textos.reparten });
+  const salida = oleadas.flatMap((p) => p.salidas).reduce<SalidaAnimada | undefined>((a, s) => (a === undefined || s.llegada < a.llegada ? s : a), undefined);
+  if (salida !== undefined) sucesos.push({ t: salida.llegada, texto: textos.puntos(salida.k) });
+  if (segunda !== undefined) sucesos.push({ t: segunda.inicio, texto: textos.cadena });
+  sucesos.sort((a, b) => a.t - b.t);
+  const inicios: number[] = [];
+  for (const [i, s] of sucesos.entries()) inicios.push(i === 0 ? s.t : Math.max(s.t, (inicios[i - 1] ?? 0) + guia.narracionMinimaMs));
+  return sucesos.map((s, i) => {
+    const inicio = inicios[i] ?? s.t;
+    return { inicio, fin: inicios[i + 1] ?? inicio + guia.narracionFinalMs, texto: s.texto };
+  });
 }
 
 /**
@@ -513,6 +557,8 @@ export type Cuadro = {
   readonly puntosTirada: number;
   /** Desplazamiento del temblor de pantalla, en lados de celda (0 sin temblor). */
   readonly temblor: Coordenada;
+  /** La frase de la narración guiada visible en este instante, o `null`. */
+  readonly narracion: string | null;
   readonly terminado: boolean;
 };
 
@@ -568,6 +614,7 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA): Cua
       etiqueta: null,
       puntosTirada,
       temblor: SIN_TEMBLOR,
+      narracion: null,
       terminado: true,
     };
   }
@@ -581,6 +628,7 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA): Cua
     etiqueta: null,
     puntosTirada,
     temblor: temblorEn(cascada.temblores, t),
+    narracion: cascada.narraciones.find((n) => n.inicio <= t && t < n.fin)?.texto ?? null,
     terminado: false,
   };
   const paso = cascada.pasos.find((p) => p.inicio <= t && t < p.inicio + p.duracion);

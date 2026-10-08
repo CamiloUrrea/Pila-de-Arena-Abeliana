@@ -227,6 +227,20 @@ export type Tema = {
     /** Texto secundario: las estadísticas de la sesión y la pista de copiar. */
     readonly secundario: number;
   };
+  /**
+   * Panel «Cómo se juega» (sobre el mismo velo que el fin de ronda), botón «?» de la esquina y línea de la narración
+   * guiada de las primeras cascadas.
+   */
+  readonly ayuda: {
+    readonly titulo: number;
+    readonly texto: number;
+    /** La pista de cierre. */
+    readonly cierre: number;
+    /** El botón «?»: discreto, del color de la celda vacía, con el signo claro. */
+    readonly boton: AspectoBoton;
+    /** La frase de la narración guiada, bajo la mano. */
+    readonly narracion: number;
+  };
   readonly tipografia: {
     /** Fuente del sistema. */
     readonly familia: string;
@@ -336,6 +350,13 @@ export const TEMA: Tema = {
     titulo: { ganada: 0xffe600, perdida: 0xff2e93 },
     texto: 0xf5f0ff,
     secundario: 0xb8aee0,
+  },
+  ayuda: {
+    titulo: 0xffe600,
+    texto: 0xf5f0ff,
+    cierre: 0xb8aee0,
+    boton: { fondo: 0x22144d, texto: 0xf5f0ff },
+    narracion: 0xffe600,
   },
   tipografia: {
     familia: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',

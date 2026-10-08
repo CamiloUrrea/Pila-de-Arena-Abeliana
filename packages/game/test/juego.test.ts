@@ -7,7 +7,9 @@ import { accionContinuar, esFinDeRonda, faseDeFlujo } from '../src/flujo.ts';
 import type { FaseFlujo } from '../src/flujo.ts';
 import { continuacionValida, crearJuego } from '../src/juego.ts';
 import type { Continuacion, InfoSesion, Juego, Ronda } from '../src/juego.ts';
+import { GUIA } from '../src/parametros.ts';
 import type { Modo } from '../src/parametros.ts';
+import { CLAVE_AYUDA_VISTA, CLAVE_CASCADAS_VISTAS } from '../src/preferencias.ts';
 import { semillaDeRonda } from '../src/partida.ts';
 import type { RegistroRonda } from '../src/registro.ts';
 
@@ -22,21 +24,23 @@ function almacenFalso(inicial: Record<string, string> = {}): Almacen & { datos: 
  * al terminar una ronda: calcula la fase con `faseDeFlujo` (con la partida que recibió en `mostrarRonda`), avisa con
  * `alFinDeRonda` solo si `esFinDeRonda`, y al continuar pide `accionContinuar` de esa fase.
  */
-function banco(modo: Modo, semilla = 7, almacen = almacenFalso()) {
+function banco(modo: Modo, semilla = 7, almacen: Almacen = almacenFalso(), guia: boolean | null = null) {
   const rondas: Ronda[] = [];
   const sesiones: InfoSesion[] = [];
   const mensajes: string[] = [];
   const semillasUrl: number[] = [];
+  let ayudas = 0;
   let aleatoria = 1000;
   let reloj = 0;
   const r = crearJuego({
-    parametros: { semilla, modo, ritmo: 1, jugador: null, temblor: true },
+    parametros: { semilla, modo, ritmo: 1, jugador: null, temblor: true, guia },
     sesion: 'beef0001',
     almacen,
     escena: {
       mostrarRonda: (ronda) => rondas.push(ronda),
       fijarSesion: (info) => sesiones.push(info),
       mostrarMensaje: (texto) => mensajes.push(texto),
+      abrirAyuda: () => void ayudas++,
     },
     entorno: {
       ahoraMs: () => (reloj += 1000),
@@ -78,7 +82,7 @@ function banco(modo: Modo, semilla = 7, almacen = almacenFalso()) {
     return null;
   };
 
-  return { juego, rondas, sesiones, mensajes, semillasUrl, almacen, ultima, terminar, continuar };
+  return { juego, rondas, sesiones, mensajes, semillasUrl, almacen, ultima, terminar, continuar, ayudas: () => ayudas };
 }
 
 const PARTIDA: Modo = { tipo: 'partida', ronda: 1 };
@@ -192,7 +196,8 @@ describe('modo práctica (?lado=N)', () => {
 
 describe('registro de las rondas', () => {
   it('cada ronda de la partida se guarda con partida, rondaPartida y modo; pidioOtra solo al continuar', () => {
-    const b = banco(PARTIDA, 3);
+    const almacen = almacenFalso();
+    const b = banco(PARTIDA, 3, almacen);
     b.terminar('ganada');
     // Al terminar, la ronda se registra sin pidioOtra; se marca al pulsar continuar.
     expect(b.juego.registros().at(-1)).toMatchObject({ partida: 1, rondaPartida: 1, modo: 'partida', pidioOtra: false });
@@ -214,7 +219,7 @@ describe('registro de las rondas', () => {
     expect(registros.map((r) => r.indice)).toEqual([1, 2, 3, 4]);
     expect(registros.every((r) => r.avalanchaMax === 3)).toBe(true);
     // Y se guardan en el almacén.
-    const guardado = JSON.parse(b.almacen.datos[CLAVE_REGISTRO] ?? '{}') as { registros: RegistroRonda[] };
+    const guardado = JSON.parse(almacen.datos[CLAVE_REGISTRO] ?? '{}') as { registros: RegistroRonda[] };
     expect(guardado.registros).toEqual(registros);
   });
 
@@ -258,5 +263,69 @@ describe('esFinDeRonda', () => {
     expect(esFinDeRonda('partidaGanada')).toBe(true);
     expect(esFinDeRonda('jugando')).toBe(false);
     expect(esFinDeRonda('animando')).toBe(false);
+  });
+});
+
+/** Almacén que lanza en cada acceso, como un `localStorage` bloqueado. */
+const almacenRoto: Almacen = {
+  getItem: () => {
+    throw new Error('SecurityError');
+  },
+  setItem: () => {
+    throw new Error('SecurityError');
+  },
+};
+
+describe('ayuda en la primera visita', () => {
+  it('se abre la primera vez que se abre el juego y queda anotada: la siguiente visita no la abre', () => {
+    const almacen = almacenFalso();
+    expect(banco(PARTIDA, 1, almacen).ayudas()).toBe(1);
+    expect(almacen.datos[CLAVE_AYUDA_VISTA]).toBe('1');
+    expect(banco(PARTIDA, 2, almacen).ayudas()).toBe(0);
+  });
+
+  it('con el almacén roto se abre una vez por sesión, sin lanzar', () => {
+    const b = banco(PARTIDA, 1, almacenRoto);
+    expect(b.ayudas()).toBe(1);
+    b.terminar('ganada');
+    b.continuar();
+    expect(b.ayudas()).toBe(1);
+  });
+});
+
+describe('guía de las primeras cascadas', () => {
+  it(`las primeras ${GUIA.cascadas} cascadas con oleadas van guiadas; después ya no, y se recuerda entre visitas`, () => {
+    const almacen = almacenFalso();
+    const b = banco(PARTIDA, 1, almacen);
+    const vistas: boolean[] = [];
+    for (let i = 0; i < GUIA.cascadas + 2; i++) {
+      vistas.push(b.juego.guiaActiva());
+      b.juego.alTerminarCascada(true);
+    }
+    expect(vistas).toEqual([...Array<boolean>(GUIA.cascadas).fill(true), false, false]);
+    expect(almacen.datos[CLAVE_CASCADAS_VISTAS]).toBe(String(GUIA.cascadas + 2));
+    expect(banco(PARTIDA, 2, almacen).juego.guiaActiva()).toBe(false);
+  });
+
+  it('una cascada sin oleadas (solo las adiciones) no gasta la guía', () => {
+    const b = banco(PARTIDA);
+    for (let i = 0; i < 10; i++) b.juego.alTerminarCascada(false);
+    expect(b.juego.guiaActiva()).toBe(true);
+  });
+
+  it('?guia=1 la fuerza siempre y ?guia=0 la quita siempre', () => {
+    const siempre = banco(PARTIDA, 1, almacenFalso(), true);
+    const nunca = banco(PARTIDA, 1, almacenFalso(), false);
+    expect(nunca.juego.guiaActiva()).toBe(false);
+    for (let i = 0; i < 10; i++) {
+      siempre.juego.alTerminarCascada(true);
+      expect(siempre.juego.guiaActiva()).toBe(true);
+    }
+  });
+
+  it('con el almacén roto la guía se cuenta en memoria: se acaba igual tras las cascadas previstas', () => {
+    const b = banco(PARTIDA, 1, almacenRoto);
+    for (let i = 0; i < GUIA.cascadas; i++) b.juego.alTerminarCascada(true);
+    expect(b.juego.guiaActiva()).toBe(false);
   });
 });

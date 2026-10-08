@@ -347,6 +347,7 @@ describe('muestrear', () => {
         etiqueta: null,
         puntosTirada: c.puntosGanados,
         temblor: { x: 0, y: 0 },
+        narracion: null,
         terminado: true,
       });
     }

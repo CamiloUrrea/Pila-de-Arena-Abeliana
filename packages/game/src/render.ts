@@ -17,14 +17,19 @@ import type { ErrorControlador, EstadoInterfaz, PasoInterfaz } from './controlad
 import {
   botonConfirmarEn,
   botonDeshacerEn,
+  botonAyudaEn,
   botonContinuarEn,
   celdaEn,
+  disponerAyuda,
   disponerFichasTiradas,
+  disponerIndicadores,
+  disponerNarracion,
   disponerPantalla,
   fichaEn,
 } from './disposicion.ts';
 import type {
   Disposicion,
+  DisposicionAyuda,
   DisposicionFinDeRonda,
   DisposicionIndicadores,
   DisposicionMano,
@@ -33,7 +38,7 @@ import type {
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
 import type { AccionTecla } from './entrada.ts';
-import { accionContinuar, esFinDeRonda, faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
+import { accionContinuar, esFinDeRonda, faseDeFlujo, interpretarAceptar, interpretarAyuda, interpretarEspacio, permitida } from './flujo.ts';
 import type { Continuacion, EscenaJuego, InfoSesion } from './juego.ts';
 import type { AccionFlujo, FaseFlujo } from './flujo.ts';
 import {
@@ -54,8 +59,8 @@ import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo } from './ritmo.ts';
 import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
-import type { ContextoFin, TextosFinDeRonda } from './textos.ts';
-import { TEXTOS, describirError, describirFinDeRonda, describirGrano, formatearPuntos, lineasMazo } from './textos.ts';
+import type { ContextoFin, TextosAyuda, TextosFinDeRonda } from './textos.ts';
+import { TEXTOS, describirAyuda, describirError, describirFinDeRonda, describirGrano, formatearPuntos, lineasMazo } from './textos.ts';
 import { PATRONES_GRANOS, describirCeldas } from './vista.ts';
 import type { CeldaDescrita } from './vista.ts';
 
@@ -91,6 +96,10 @@ export type OpcionesEscena = {
   readonly alFinDeRonda?: (estado: Estado) => void;
   /** Se llama al pedir copiar el registro (tecla C). */
   readonly alCopiar?: () => void;
+  /** Si la cascada que va a empezar va guiada (más lenta y narrada); sin esta opción, nunca. */
+  readonly guiaActiva?: () => boolean;
+  /** Se llama al terminar cada cascada, entera o saltada, diciendo si tuvo alguna oleada. */
+  readonly alTerminarCascada?: (conOleadas: boolean) => void;
 };
 
 /** Resumen de una partida sin registros, por si el fin se dibuja antes de que llegue el de verdad. */
@@ -131,8 +140,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaMano = new Container();
   const capaPopups = new Container();
   const capaFin = new Container();
+  // El botón «?» y el panel de ayuda van por encima de todo; la narración, junto a la mano.
+  const capaAyuda = new Container();
+  const narracion = crearNarracion();
   const bandaSuperior = crearBandaSuperior();
-  app.stage.addChild(capaTablero, capaCargadas, capaMano, capaPopups, capaFin, bandaSuperior.contenedor);
+  app.stage.addChild(capaTablero, capaCargadas, capaMano, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
   const mostrarPopups = crearReservaPopups(capaPopups, MAXIMO_POPUPS);
@@ -157,6 +169,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Si el jugador mantiene Espacio durante la cascada: el reloj va `CASCADA.factorAcelerar` veces más rápido. */
   let acelerando = false;
   const temblor = opciones.temblor ?? false;
+  /** Si el panel «Cómo se juega» está abierto: tapa todo y detiene la cascada. */
+  let ayudaAbierta = false;
   let fin: DisposicionFinDeRonda | undefined;
   /** Puntos que muestra el relleno del medidor, suavizados hacia `puntosMostrados`. */
   let medidor = 0;
@@ -170,7 +184,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   /** La fase del flujo: la única fuente de verdad de qué entrada se acepta. */
   const fase = (): FaseFlujo | undefined =>
-    ui === undefined ? undefined : faseDeFlujo({ animando: animacion !== null, estado: ui.estado, partida });
+    ui === undefined ? undefined : faseDeFlujo({ animando: animacion !== null, estado: ui.estado, partida, ayuda: ayudaAbierta });
 
   /** Puntos que debe mostrar el medidor: durante una cascada suben al terminar cada oleada. */
   const objetivoMedidor = (): number => {
@@ -204,6 +218,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const paso = tablero.celda + tablero.hueco;
     const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
     for (const capa of [capaTablero, capaPopups]) capa.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
+    const zonaNarracion = disponerNarracion({ ancho: app.screen.width, alto: app.screen.height });
+    narracion.mostrar(cuadro?.narracion ?? null, zonaNarracion);
     if (cuadro === null) {
       mostrarPopups([], tablero);
       return;
@@ -217,7 +233,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     vaciar(capaTablero);
     vaciar(capaMano);
     vaciar(capaFin);
+    vaciar(capaAyuda);
     if (ui === undefined) return;
+    dibujarAyuda();
     const { estado } = ui;
     const ventana = { ancho: app.screen.width, alto: app.screen.height };
     // Toda la disposición sale del estado mostrado: al pasar a una ronda con otro lado, el tablero se rehace con él.
@@ -234,7 +252,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       // Durante la cascada se ve la mano que se confirmó, atenuada y sin botones activos.
       capaMano.addChild(
         dibujarMano(mano, ui, {
-          linea: TEXTOS.resolviendoConPista(formatearRitmo(CASCADA.factorAcelerar)),
+          // En una cascada guiada, esta línea es la de la narración (que se dibuja en cada cuadro).
+          linea: animacion.rep.cascada.guiada ? '' : TEXTOS.resolviendoConPista(formatearRitmo(CASCADA.factorAcelerar)),
           error: false,
           bloqueada: true,
           confirmar: false,
@@ -268,6 +287,27 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     dibujarCuadroActual();
   };
 
+  /** El botón «?» en la esquina y, si está abierto, el panel «Cómo se juega» con la configuración de la ronda mostrada. */
+  const dibujarAyuda = (): void => {
+    if (ui === undefined) return;
+    const ventana = { ancho: app.screen.width, alto: app.screen.height };
+    capaAyuda.addChild(dibujarBoton(disponerIndicadores(ventana).ayuda, TEXTOS.botonAyuda, TEMA.ayuda.boton));
+    if (!ayudaAbierta) return;
+    const textos = describirAyuda(ui.estado.config);
+    capaAyuda.addChild(dibujarPanelAyuda(disponerAyuda(ventana, textos.lineas.length), textos));
+  };
+
+  const abrirAyuda = (): void => {
+    ayudaAbierta = true;
+    acelerando = false;
+    dibujar();
+  };
+
+  const cerrarAyuda = (): void => {
+    ayudaAbierta = false;
+    dibujar();
+  };
+
   /** Aplica un paso del controlador: un error se muestra como mensaje; si no, cambia el estado. Siempre redibuja. */
   const ejecutar = (paso: Resultado<PasoInterfaz, ErrorControlador>): void => {
     if (paso.ok) {
@@ -298,6 +338,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Termina la cascada en curso y muestra el estado nuevo, con la mano nueva y sin vista previa. */
   const terminarAnimacion = (): void => {
     if (animacion === null) return;
+    opciones.alTerminarCascada?.(animacion.rep.cascada.pasos.some((p) => p.tipo === 'oleada'));
     ui = animacion.final;
     animacion = null;
     celdaRaton = null;
@@ -316,7 +357,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const { estadoAntes, eventos } = paso.valor;
     opciones.alConfirmar?.(eventos);
     const { lado, umbral, multiplicadorPorOleada } = estadoAntes.config;
-    const cascada = construirCascada(estadoAntes.celdas, eventos, lado, umbral, multiplicadorPorOleada);
+    const guiada = opciones.guiaActiva?.() ?? false;
+    const cascada = construirCascada(estadoAntes.celdas, eventos, lado, umbral, multiplicadorPorOleada, TEMA, CASCADA, guiada);
     if (!cascada.ok) {
       // La tirada ya está resuelta en el núcleo: se muestra el estado nuevo sin animación y se avisa del fallo.
       ui = paso.valor.ui;
@@ -346,7 +388,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     capaCargadas.alpha = cargada.alfaMinima + (cargada.alfaMaxima - cargada.alfaMinima) * intensidadPulso(reloj, cargada.periodoMs);
     // Mantener Espacio acelera el reloj de la cascada (y el del medidor, para que la siga).
     const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerando);
-    if (animacion !== null) {
+    if (animacion !== null && !ayudaAbierta) {
       animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmoReloj) };
       if (terminado(animacion.rep)) terminarAnimacion();
     }
@@ -366,6 +408,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const accionEnPunto = (p: Punto): [AccionFlujo, (actual: EstadoInterfaz) => void] | null => {
     const f = fase();
     if (ui === undefined || f === undefined) return null;
+    // Con la ayuda abierta, cualquier clic o toque la cierra; el botón «?» la abre en cualquier otra fase.
+    if (f === 'ayuda') return ['cerrarAyuda', cerrarAyuda];
+    if (indicadores !== undefined && botonAyudaEn(p, indicadores)) return ['abrirAyuda', abrirAyuda];
     // Mientras se anima, cualquier clic o toque salta al final.
     if (f === 'animando') return ['saltar', saltarAnimacion];
     const continuar = accionContinuar(f);
@@ -386,7 +431,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Si el punto cae sobre algo que responde a un clic, para el cursor de mano. */
   const accionable = (p: Punto): boolean => {
     const f = fase();
-    if (ui === undefined || f === undefined || f === 'animando') return false;
+    if (ui === undefined || f === undefined) return false;
+    if (f === 'ayuda' || (indicadores !== undefined && botonAyudaEn(p, indicadores))) return true;
+    if (f === 'animando') return false;
     const accion = accionEnPunto(p);
     if (accion === null || !permitida(f, accion[0])) return false;
     const { estado, seleccionado } = ui;
@@ -430,6 +477,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (significado === 'otraRonda' || significado === 'siguienteRonda' || significado === 'nuevaPartida') {
       return [significado, () => opciones.alContinuar(significado)];
     }
+    if (significado === 'cerrarAyuda') return ['cerrarAyuda', cerrarAyuda];
     if (significado === 'acelerar') {
       return [
         'acelerar',
@@ -464,6 +512,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       }
       case 'copiar':
         return ['copiar', () => opciones.alCopiar?.()];
+      case 'ayuda':
+      case 'escape': {
+        const significado = interpretarAyuda(f, accion.tipo);
+        if (significado === 'abrirAyuda') return ['abrirAyuda', abrirAyuda];
+        return significado === null ? null : ['cerrarAyuda', cerrarAyuda];
+      }
       case 'aceptar':
         return aceptarComo(interpretarAceptar(f));
       case 'espacio': {
@@ -512,7 +566,50 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       sesion = info;
       dibujar();
     },
+    abrirAyuda,
   };
+}
+
+/** Línea de la narración guiada: un texto persistente que se actualiza en cada cuadro, oculto sin narración. */
+function crearNarracion() {
+  const { tipografia, ayuda } = TEMA;
+  const texto = new Text({ text: '', style: { fontFamily: tipografia.familia, fontWeight: 'bold', fontSize: 12, fill: ayuda.narracion } });
+  texto.anchor.set(0.5);
+  texto.visible = false;
+  const mostrar = (frase: string | null, r: Rect): void => {
+    if (frase === null || r.ancho <= 0 || r.alto <= 0) {
+      texto.visible = false;
+      return;
+    }
+    fijar(texto, 'text', frase);
+    fijar(texto.style, 'fontSize', tamanoQueCabe(frase, r.ancho, r.alto * 0.6));
+    texto.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
+    texto.visible = true;
+  };
+  return { texto, mostrar };
+}
+
+/** Panel «Cómo se juega»: el velo del fin sobre la banda central, el título, una fila por frase y la pista de cierre. */
+function dibujarPanelAyuda(d: DisposicionAyuda, textos: TextosAyuda): Container {
+  const { tipografia, finDeRonda, ayuda } = TEMA;
+  const contenedor = new Container();
+  const v = d.velo;
+  if (v.ancho <= 0 || v.alto <= 0) return contenedor;
+  contenedor.addChild(new Graphics().rect(v.x, v.y, v.ancho, v.alto).fill({ color: finDeRonda.velo.color, alpha: finDeRonda.velo.opacidad }));
+  const linea = (texto: string, r: Rect | undefined, color: number, peso: 'normal' | 'bold', fraccion: number): void => {
+    if (r === undefined || r.ancho <= 0 || r.alto <= 0) return;
+    const t = new Text({
+      text: texto,
+      style: { fontFamily: tipografia.familia, fontWeight: peso, fontSize: tamanoQueCabe(texto, r.ancho, r.alto * fraccion), fill: color },
+    });
+    t.anchor.set(0.5);
+    t.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
+    contenedor.addChild(t);
+  };
+  linea(textos.titulo, d.titulo, ayuda.titulo, 'bold', 0.8);
+  for (const [i, frase] of textos.lineas.entries()) linea(frase, d.lineas[i], ayuda.texto, 'normal', 0.75);
+  linea(textos.cierre, d.cierre, ayuda.cierre, 'normal', 0.8);
+  return contenedor;
 }
 
 /** Asigna una propiedad solo si cambia, para no regenerar la textura de un texto sin necesidad. */
