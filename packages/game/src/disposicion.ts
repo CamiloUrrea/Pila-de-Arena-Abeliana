@@ -286,3 +286,27 @@ export function fichaEn(punto: Punto, mano: DisposicionMano): number | null {
   const indice = mano.fichas.findIndex((f) => f.radio > 0 && Math.hypot(punto.x - f.x, punto.y - f.y) <= f.radio);
   return indice === -1 ? null : indice;
 }
+
+/** Toda la disposición de la pantalla para una ronda: lo único que depende de la ronda es el tablero (por su lado). */
+export type DisposicionPantalla = {
+  readonly tablero: Disposicion;
+  readonly mano: DisposicionMano;
+  readonly mazo: Rect;
+  readonly indicadores: DisposicionIndicadores;
+  readonly fin: DisposicionFinDeRonda;
+};
+
+/**
+ * Disposición completa de la pantalla para una ventana, el lado de la ronda y el número de fichas de su mano. El render
+ * la recalcula en cada dibujo a partir del estado mostrado, así que al pasar a una ronda con otro lado el tablero se
+ * rehace con el lado nuevo; la mano, el mazo, los indicadores y el fin no dependen del lado.
+ */
+export function disponerPantalla(ventana: Ventana, lado: number, fichas: number, tema: Tema = TEMA): DisposicionPantalla {
+  return {
+    tablero: disponer(ventana.ancho, ventana.alto, lado, tema),
+    mano: disponerMano(ventana, fichas, tema),
+    mazo: disponerMazo(ventana, tema),
+    indicadores: disponerIndicadores(ventana, tema),
+    fin: disponerFinDeRonda(ventana, tema),
+  };
+}

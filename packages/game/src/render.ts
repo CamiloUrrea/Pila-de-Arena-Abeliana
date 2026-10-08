@@ -19,12 +19,8 @@ import {
   botonDeshacerEn,
   botonContinuarEn,
   celdaEn,
-  disponer,
   disponerFichasTiradas,
-  disponerFinDeRonda,
-  disponerIndicadores,
-  disponerMano,
-  disponerMazo,
+  disponerPantalla,
   fichaEn,
 } from './disposicion.ts';
 import type {
@@ -37,7 +33,8 @@ import type {
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
 import type { AccionTecla } from './entrada.ts';
-import { accionContinuar, faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
+import { accionContinuar, esFinDeRonda, faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
+import type { Continuacion, EscenaJuego, InfoSesion } from './juego.ts';
 import type { AccionFlujo, FaseFlujo } from './flujo.ts';
 import {
   colorMedidor,
@@ -63,32 +60,11 @@ import { PATRONES_GRANOS, describirCeldas } from './vista.ts';
 import type { CeldaDescrita } from './vista.ts';
 
 /**
- * Una ronda para mostrar: su estado de interfaz inicial y la partida en la que se juega (`null` en modo práctica).
- * La ronda puede tener otro lado que la anterior: el tablero se redibuja con el suyo.
+ * La escena de PixiJS cumple la interfaz mínima que usa el controlador del juego (`EscenaJuego`, en `juego.ts`):
+ * `mostrarRonda` empieza a mostrar una ronda (borra cualquier cascada o mensaje pendiente, pone el medidor sin animación
+ * y redibuja todo con el lado de la ronda), `mostrarMensaje` y `fijarSesion`.
  */
-export type Ronda = { readonly ui: EstadoInterfaz; readonly partida: EstadoPartida | null };
-
-/** Lo que la escena muestra de la sesión y de la partida: lo da quien lleva el registro. */
-export type InfoSesion = {
-  /** Texto de la izquierda de la banda superior («Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8»). */
-  readonly banda: string;
-  /** Línea de estadísticas de la sesión para el fin («Sesión: 2 partidas · mejor ronda 5 de 8»). */
-  readonly linea: string;
-  /** Resumen de la partida en curso, para su fin; `null` en modo práctica. */
-  readonly resumen: ResumenPartida | null;
-};
-
-/** Lo que puede pedir el jugador al terminar una ronda. */
-export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida';
-
-export type Escena = {
-  /** Empieza a mostrar una ronda: borra cualquier cascada o mensaje pendiente y pone el medidor sin animación. */
-  readonly mostrarRonda: (ronda: Ronda) => void;
-  /** Muestra un mensaje en la línea de información hasta la siguiente acción; `error` lo pinta como error. */
-  readonly mostrarMensaje: (texto: string, error?: boolean) => void;
-  /** Actualiza lo que se muestra de la sesión y de la partida (banda superior, estadísticas y resumen del fin). */
-  readonly fijarSesion: (info: InfoSesion) => void;
-};
+export type Escena = EscenaJuego;
 
 /**
  * Opciones de la escena. Los avisos (`al…`) permiten a quien la crea llevar el registro de la ronda sin que la escena
@@ -244,13 +220,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (ui === undefined) return;
     const { estado } = ui;
     const ventana = { ancho: app.screen.width, alto: app.screen.height };
-    tablero = disponer(ventana.ancho, ventana.alto, estado.config.lado);
-    mano = disponerMano(ventana, estado.mano.length);
-    indicadores = disponerIndicadores(ventana);
-    fin = disponerFinDeRonda(ventana);
+    // Toda la disposición sale del estado mostrado: al pasar a una ronda con otro lado, el tablero se rehace con él.
+    const pantalla = disponerPantalla(ventana, estado.config.lado, estado.mano.length);
+    tablero = pantalla.tablero;
+    mano = pantalla.mano;
+    indicadores = pantalla.indicadores;
+    fin = pantalla.fin;
     const jugando = fase() === 'jugando';
     vaciar(capaCargadas);
-    capaMano.addChild(dibujarMazo(disponerMazo(ventana), describirIndicadores(estado).mazo));
+    capaMano.addChild(dibujarMazo(pantalla.mazo, describirIndicadores(estado).mazo));
 
     if (animacion !== null) {
       // Durante la cascada se ve la mano que se confirmó, atenuada y sin botones activos.
@@ -310,7 +288,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   /** Avisa una sola vez por ronda de que se llegó al fin, antes de dibujarlo, para que las estadísticas ya cuenten. */
   const avisarSiTermino = (): void => {
-    if (ui === undefined || finAvisado || fase() !== 'fin') return;
+    // En todos los fines, también los de una partida (rondaGanada, partidaPerdida y partidaGanada): `esFinDeRonda`.
+    const f = fase();
+    if (ui === undefined || finAvisado || f === undefined || !esFinDeRonda(f)) return;
     finAvisado = true;
     opciones.alFinDeRonda?.(ui.estado);
   };

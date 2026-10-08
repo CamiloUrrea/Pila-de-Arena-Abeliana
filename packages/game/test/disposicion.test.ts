@@ -10,6 +10,7 @@ import {
   disponerFinDeRonda,
   disponerIndicadores,
   disponerMano,
+  disponerPantalla,
   disponerMazo,
   fichaEn,
 } from '../src/disposicion.ts';
@@ -117,6 +118,25 @@ describe('disposición', () => {
   it('rechaza un lado que no sea un entero ≥ 1', () => {
     expect(() => disponer(800, 600, 0)).toThrow(RangeError);
     expect(() => disponer(800, 600, 2.5)).toThrow(RangeError);
+  });
+
+  it.each([
+    [1280, 720],
+    [390, 844],
+  ])('ventana %i×%i: disponerPantalla rehace el tablero con el lado de la ronda y deja igual todo lo demás', (ancho, alto) => {
+    const ventana = { ancho, alto };
+    const [base, ...resto] = [3, 4, 5, 6].map((lado) => disponerPantalla(ventana, lado, 5));
+    for (const [i, p] of [base, ...resto].entries()) {
+      expect(p?.tablero).toEqual(disponer(ancho, alto, i + 3));
+      expect(p?.tablero.celdas).toHaveLength(i + 3);
+    }
+    for (const p of resto) {
+      expect(p?.mano).toEqual(base?.mano);
+      expect(p?.mazo).toEqual(base?.mazo);
+      expect(p?.indicadores).toEqual(base?.indicadores);
+      expect(p?.fin).toEqual(base?.fin);
+    }
+    expect(base?.mano).toEqual(disponerMano(ventana, 5));
   });
 
   it.each([

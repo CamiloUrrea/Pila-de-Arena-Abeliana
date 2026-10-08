@@ -1,21 +1,17 @@
-// Punto de entrada del cliente: lee la URL, empieza una partida (o el modo práctica) y muestra su ronda, lista para
-// colocar granos; al continuar, crea la ronda siguiente, otra ronda suelta o una partida nueva sin recargar la página.
-// Lleva el registro local de las rondas. La partida vive en memoria: recargar empieza una nueva.
-import { guardarRegistros, leerRegistros } from './almacenamiento.ts';
+// Punto de entrada del cliente: pegamento delgado. Lee la URL, crea el controlador del juego (`juego.ts`, que decide
+// qué pasa al terminar cada ronda y al continuar, y lleva el registro local) y lo conecta con la escena de PixiJS
+// (`render.ts`), el almacenamiento del navegador, el portapapeles, la URL y el reloj. La partida vive en memoria:
+// recargar la página empieza una nueva.
 import type { Almacen } from './almacenamiento.ts';
-import { aCsv, copiarAlPortapapeles } from './exportacion.ts';
-import type { ErrorConfig, Resultado } from '@pila/core';
+import { copiarAlPortapapeles } from './exportacion.ts';
+import { crearJuego } from './juego.ts';
+import type { EscenaJuego } from './juego.ts';
 import { leerParametros, semillaAleatoria, temblorActivo, urlConSemilla } from './parametros.ts';
-import { resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
-import { cerrarRegistro, idSesion, marcarPidioOtra, seguimientoNuevo, seguirConfirmacion, seguirDeshacer } from './registro.ts';
-import type { RegistroRonda } from './registro.ts';
+import { idSesion } from './registro.ts';
 import { crearEscena } from './render.ts';
-import type { InfoSesion } from './render.ts';
-import { empezarJuego, rondaJuegoDePartida } from './rondas.ts';
-import type { RondaJuego } from './rondas.ts';
-import { resumenSesion } from './sesion.ts';
+import type { Escena } from './render.ts';
 import { TEMA } from './tema.ts';
-import { TEXTOS, describirError, describirSesion, describirSesionPartidas } from './textos.ts';
+import { TEXTOS } from './textos.ts';
 
 /** Muestra un error legible en lugar del juego. */
 function mostrarError(titulo: string, lineas: readonly string[]): void {
@@ -61,131 +57,49 @@ async function arrancar(): Promise<void> {
     );
     return;
   }
-  const { semilla, modo, ritmo, jugador, temblor } = parametros.valor;
-  const primera = empezarJuego(modo, semilla);
-  if (!primera.ok) {
-    mostrarError(TEXTOS.errorInicio, [TEXTOS.configuracionInvalida(primera.error.campo, primera.error.motivo)]);
+
+  // El controlador habla con la escena por esta interfaz mínima; la escena de verdad se crea después, porque necesita
+  // los avisos del controlador. Hasta entonces el controlador no llama a la escena.
+  const conectada: { escena?: Escena } = {};
+  const puente: EscenaJuego = {
+    mostrarRonda: (ronda) => conectada.escena?.mostrarRonda(ronda),
+    fijarSesion: (info) => conectada.escena?.fijarSesion(info),
+    mostrarMensaje: (texto, error) => conectada.escena?.mostrarMensaje(texto, error),
+  };
+  const juego = crearJuego({
+    parametros: parametros.valor,
+    sesion: idSesion(semillaAleatoria()),
+    almacen: almacenNavegador,
+    escena: puente,
+    entorno: {
+      ahoraMs: () => Date.now(),
+      fechaIso: () => new Date().toISOString(),
+      semillaAleatoria,
+      cambiarSemilla: (semilla) => {
+        const { pathname, search, hash } = window.location;
+        window.history.replaceState(null, '', `${pathname}${urlConSemilla(search, semilla)}${hash}`);
+      },
+      copiar: (texto) => copiarAlPortapapeles(texto, navigator),
+    },
+  });
+  if (!juego.ok) {
+    mostrarError(TEXTOS.errorInicio, [TEXTOS.configuracionInvalida(juego.error.campo, juego.error.motivo)]);
     return;
   }
 
-  // Registro local: solo en este navegador, nunca sale del dispositivo. Si lo guardado no se puede leer, la sesión
-  // sigue sin guardar (para no sobrescribirlo) y se avisa una sola vez; las estadísticas en pantalla siguen.
-  const sesion = idSesion(semillaAleatoria());
-  const leidos = leerRegistros(almacenNavegador);
-  let registros: RegistroRonda[] = leidos.ok ? leidos.valor : [];
-  const guardar = leidos.ok;
-  let avisado = false;
-  const avisar = (texto: string): void => {
-    if (avisado) return;
-    avisado = true;
-    escena.mostrarMensaje(texto, false);
-  };
-  const persistir = (): void => {
-    if (!guardar) return;
-    const r = guardarRegistros(almacenNavegador, registros);
-    if (r.ok) registros = r.valor;
-    else avisar(describirError(r.error));
-  };
-
-  // Lo que se juega ahora vive en memoria: recargar la página empieza una partida nueva. `numero` cuenta las rondas
-  // de la sesión y `numeroPartida` sus partidas, desde 1 (0 en práctica, que no tiene partidas).
-  let actual: RondaJuego = primera.valor;
-  let numero = 1;
-  let numeroPartida = actual.partida === null ? 0 : 1;
-  let seguimiento = seguimientoNuevo({ semilla: actual.semilla, lado: actual.ui.estado.config.lado, inicioMs: Date.now() });
-
-  const infoSesion = (): InfoSesion => {
-    const deLaSesion = registros.filter((r) => r.sesion === sesion);
-    const resumen = resumenSesion(deLaSesion);
-    const { partida } = actual;
-    const { lado } = actual.ui.estado.config;
-    if (partida === null) {
-      return {
-        banda: TEXTOS.bandaPractica(numero, resumen.ganadas, actual.semilla, lado, jugador),
-        linea: describirSesion(resumen),
-        resumen: null,
-      };
-    }
-    return {
-      banda: TEXTOS.bandaPartida({ jugador, partida: numeroPartida, ronda: partida.ronda, rondas: partida.rondas, lado, mejorRonda: resumen.mejorRonda }),
-      linea: describirSesionPartidas(resumen, partida.rondas),
-      resumen: resumenPartida(deLaSesion.filter((r) => r.partida === numeroPartida)),
-    };
-  };
-
-  /** Sustituye la semilla de la URL sin recargar la página. */
-  const cambiarUrl = (nueva: number): void => {
-    const { pathname, search, hash } = window.location;
-    window.history.replaceState(null, '', `${pathname}${urlConSemilla(search, nueva)}${hash}`);
-  };
-
-  const contenedor = document.getElementById('juego') ?? document.body;
-  const escena = await crearEscena(contenedor, {
+  const { ritmo, temblor } = parametros.valor;
+  const j = juego.valor;
+  conectada.escena = await crearEscena(document.getElementById('juego') ?? document.body, {
     ritmo,
     // El temblor se apaga con ?temblor=0 o si el sistema pide reducir el movimiento.
     temblor: temblorActivo(temblor, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
-    alConfirmar: (eventos) => {
-      seguimiento = seguirConfirmacion(seguimiento, eventos);
-    },
-    alDeshacer: () => {
-      seguimiento = seguirDeshacer(seguimiento);
-    },
-    alFinDeRonda: (estado) => {
-      const { partida } = actual;
-      const registro = cerrarRegistro(seguimiento, estado, {
-        sesion,
-        jugador,
-        indice: numero,
-        finMs: Date.now(),
-        fecha: new Date().toISOString(),
-        contexto: partida === null ? { modo: 'practica' } : { modo: 'partida', partida: numeroPartida, ronda: partida.ronda },
-      });
-      if (registro === null) return;
-      registros = [...registros, registro];
-      persistir();
-      if (partida !== null) actual = { ...actual, partida: terminarRonda(partida, registro.resultado) };
-      escena.fijarSesion(infoSesion());
-    },
-    alCopiar: () => {
-      const total = registros.length;
-      void copiarAlPortapapeles(aCsv(registros), navigator).then((r) => {
-        escena.mostrarMensaje(r.ok ? TEXTOS.registroCopiado(total) : TEXTOS.copiaFallida(describirError(r.error)), !r.ok);
-      });
-    },
-    // Continuar: la ronda siguiente de la partida, con la misma semilla de partida; u otra ronda suelta (práctica) o
-    // una partida nueva, con semilla nueva y la URL actualizada sin recargar. El ritmo lo conserva la escena.
-    alContinuar: (continuacion) => {
-      let siguiente: Resultado<RondaJuego, ErrorConfig>;
-      let semillaNueva: number | null = null;
-      if (continuacion === 'siguienteRonda') {
-        if (actual.partida === null) return;
-        siguiente = rondaJuegoDePartida(siguienteRonda(actual.partida));
-      } else {
-        semillaNueva = semillaAleatoria();
-        siguiente = empezarJuego(modo, semillaNueva);
-      }
-      if (!siguiente.ok) {
-        escena.mostrarMensaje(TEXTOS.configuracionInvalida(siguiente.error.campo, siguiente.error.motivo));
-        return;
-      }
-      // La ronda que acaba de terminar es la última registrada: el jugador pulsó continuar.
-      const ultima = registros.at(-1);
-      if (ultima !== undefined && ultima.sesion === sesion && ultima.indice === numero) {
-        registros = [...registros.slice(0, -1), marcarPidioOtra(ultima)];
-        persistir();
-      }
-      if (continuacion === 'nuevaPartida') numeroPartida++;
-      if (semillaNueva !== null) cambiarUrl(semillaNueva);
-      actual = siguiente.valor;
-      numero++;
-      seguimiento = seguimientoNuevo({ semilla: actual.semilla, lado: actual.ui.estado.config.lado, inicioMs: Date.now() });
-      escena.fijarSesion(infoSesion());
-      escena.mostrarRonda({ ui: actual.ui, partida: actual.partida });
-    },
+    alConfirmar: j.alConfirmar,
+    alDeshacer: j.alDeshacer,
+    alFinDeRonda: j.alFinDeRonda,
+    alContinuar: j.alContinuar,
+    alCopiar: () => void j.alCopiar(),
   });
-  escena.fijarSesion(infoSesion());
-  escena.mostrarRonda({ ui: actual.ui, partida: actual.partida });
-  if (!leidos.ok) avisar(describirError(leidos.error));
+  j.iniciar();
 }
 
 void arrancar();

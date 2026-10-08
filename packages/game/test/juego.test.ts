@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import { CONFIG_INICIAL, CURVA_PARTIDA } from '@pila/core';
+import type { Estado } from '@pila/core';
+import { CLAVE_REGISTRO } from '../src/almacenamiento.ts';
+import type { Almacen } from '../src/almacenamiento.ts';
+import { accionContinuar, esFinDeRonda, faseDeFlujo } from '../src/flujo.ts';
+import type { FaseFlujo } from '../src/flujo.ts';
+import { continuacionValida, crearJuego } from '../src/juego.ts';
+import type { Continuacion, InfoSesion, Juego, Ronda } from '../src/juego.ts';
+import type { Modo } from '../src/parametros.ts';
+import { semillaDeRonda } from '../src/partida.ts';
+import type { RegistroRonda } from '../src/registro.ts';
+
+/** Almacén falso en memoria, como `localStorage`. */
+function almacenFalso(inicial: Record<string, string> = {}): Almacen & { datos: Record<string, string> } {
+  const datos = { ...inicial };
+  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v) };
+}
+
+/**
+ * Banco de pruebas: el controlador con dobles. La escena falsa registra cada llamada y hace lo mismo que `render.ts`
+ * al terminar una ronda: calcula la fase con `faseDeFlujo` (con la partida que recibió en `mostrarRonda`), avisa con
+ * `alFinDeRonda` solo si `esFinDeRonda`, y al continuar pide `accionContinuar` de esa fase.
+ */
+function banco(modo: Modo, semilla = 7, almacen = almacenFalso()) {
+  const rondas: Ronda[] = [];
+  const sesiones: InfoSesion[] = [];
+  const mensajes: string[] = [];
+  const semillasUrl: number[] = [];
+  let aleatoria = 1000;
+  let reloj = 0;
+  const r = crearJuego({
+    parametros: { semilla, modo, ritmo: 1, jugador: null, temblor: true },
+    sesion: 'beef0001',
+    almacen,
+    escena: {
+      mostrarRonda: (ronda) => rondas.push(ronda),
+      fijarSesion: (info) => sesiones.push(info),
+      mostrarMensaje: (texto) => mensajes.push(texto),
+    },
+    entorno: {
+      ahoraMs: () => (reloj += 1000),
+      fechaIso: () => '2026-10-08T00:00:00.000Z',
+      semillaAleatoria: () => ++aleatoria,
+      cambiarSemilla: (s) => semillasUrl.push(s),
+      copiar: () => Promise.resolve({ ok: true, valor: undefined }),
+    },
+  });
+  if (!r.ok) throw new Error(`juego rechazado: ${r.error.motivo}`);
+  const juego: Juego = r.valor;
+  juego.iniciar();
+  let fase: FaseFlujo = 'jugando';
+  const ultima = (): Ronda => {
+    const x = rondas.at(-1);
+    if (x === undefined) throw new Error('la escena no recibió ninguna ronda');
+    return x;
+  };
+
+  /** La ronda mostrada termina con `resultado`, como lo haría la escena tras su última cascada. */
+  const terminar = (resultado: 'ganada' | 'perdida'): FaseFlujo => {
+    const { ui, partida } = ultima();
+    const meta = ui.estado.config.meta;
+    const estado: Estado = { ...ui.estado, fase: resultado, puntos: resultado === 'ganada' ? meta : meta - 1, tiradasRestantes: 0 };
+    juego.alConfirmar([{ tipo: 'OleadaTerminada', k: 1, derrumbes: 3, granosFuera: 1, puntosGanados: 100 }]);
+    fase = faseDeFlujo({ animando: false, estado, partida });
+    if (esFinDeRonda(fase)) juego.alFinDeRonda(estado);
+    return fase;
+  };
+
+  /** Pulsa continuar (el botón del fin, Intro, Espacio o R) en la fase actual. */
+  const continuar = (): Continuacion | null => {
+    const accion = accionContinuar(fase);
+    if (accion === 'otraRonda' || accion === 'siguienteRonda' || accion === 'nuevaPartida') {
+      juego.alContinuar(accion);
+      fase = 'jugando';
+      return accion;
+    }
+    return null;
+  };
+
+  return { juego, rondas, sesiones, mensajes, semillasUrl, almacen, ultima, terminar, continuar };
+}
+
+const PARTIDA: Modo = { tipo: 'partida', ronda: 1 };
+const lado = (r: Ronda): number => r.ui.estado.config.lado;
+
+describe('regresión: «Siguiente ronda» tras ganar la ronda 1 (T3.7b)', () => {
+  it('ganar la ronda 1 y continuar pide a la escena la ronda 2: 4×4, su configuración de la curva y su semilla derivada', () => {
+    const b = banco(PARTIDA, 7);
+    expect(lado(b.ultima())).toBe(3);
+    expect(b.terminar('ganada')).toBe('rondaGanada');
+    expect(b.continuar()).toBe('siguienteRonda');
+    const segunda = b.ultima();
+    expect(b.rondas).toHaveLength(2);
+    expect(lado(segunda)).toBe(4);
+    expect(segunda.ui.estado.config).toEqual(CURVA_PARTIDA.rondas[1]);
+    expect(segunda.partida).toEqual({ semilla: 7, ronda: 2, rondas: 8, fase: 'jugando' });
+    expect(b.juego.actual().semilla).toBe(semillaDeRonda(7, 2));
+    expect(segunda.ui.estado.celdas).toHaveLength(4);
+    // La siguiente ronda no cambia la semilla de la URL: es la misma partida.
+    expect(b.semillasUrl).toEqual([]);
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 1 · Ronda 2/8 · 4×4 · mejor 1/8');
+  });
+});
+
+describe('partida completa', () => {
+  it('8 rondas ganadas: cada una con el lado, la configuración y una semilla derivada distinta; luego, nueva partida desde la 1', () => {
+    const b = banco(PARTIDA, 2026);
+    const semillas: number[] = [];
+    for (let r = 1; r <= 8; r++) {
+      const ronda = b.ultima();
+      const config = CURVA_PARTIDA.rondas[r - 1];
+      expect(ronda.ui.estado.config).toEqual(config);
+      expect(ronda.partida?.ronda).toBe(r);
+      expect(b.juego.actual().semilla).toBe(semillaDeRonda(2026, r));
+      semillas.push(b.juego.actual().semilla);
+      expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${r}/8 · ${config?.lado}×${config?.lado}`);
+      const fase = b.terminar('ganada');
+      expect(fase).toBe(r < 8 ? 'rondaGanada' : 'partidaGanada');
+      if (r < 8) expect(b.continuar()).toBe('siguienteRonda');
+    }
+    expect(new Set(semillas).size).toBe(8);
+    expect(b.rondas.map(lado)).toEqual([3, 4, 5, 6, 6, 6, 6, 6]);
+    expect(b.juego.actual().partida?.fase).toBe('ganada');
+    expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: 8, rondaAlcanzada: 8 });
+
+    // Nueva partida: desde la ronda 1, 3×3, con semilla nueva en la URL y la partida 2 en la banda.
+    expect(b.continuar()).toBe('nuevaPartida');
+    const nueva = b.ultima();
+    expect(lado(nueva)).toBe(3);
+    expect(nueva.partida).toEqual({ semilla: 1001, ronda: 1, rondas: 8, fase: 'jugando' });
+    expect(b.semillasUrl).toEqual([1001]);
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 2 · Ronda 1/8 · 3×3 · mejor 8/8');
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('perder la ronda %i termina la partida, no ofrece la siguiente y la nueva empieza en la 1 (3×3)', (k) => {
+    const b = banco(PARTIDA, 99);
+    for (let r = 1; r < k; r++) {
+      b.terminar('ganada');
+      b.continuar();
+    }
+    expect(b.ultima().partida?.ronda).toBe(k);
+    expect(b.terminar('perdida')).toBe('partidaPerdida');
+    expect(accionContinuar('partidaPerdida')).not.toBe('siguienteRonda');
+    expect(b.juego.actual().partida?.fase).toBe('perdida');
+    // Aunque alguien pidiera la ronda siguiente, el controlador no la da.
+    const antes = b.rondas.length;
+    b.juego.alContinuar('siguienteRonda');
+    expect(b.rondas).toHaveLength(antes);
+    expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: k - 1, rondaAlcanzada: k });
+
+    expect(b.continuar()).toBe('nuevaPartida');
+    expect(lado(b.ultima())).toBe(3);
+    expect(b.ultima().partida).toMatchObject({ ronda: 1, fase: 'jugando' });
+    expect(b.ultima().ui.estado.config).toEqual(CURVA_PARTIDA.rondas[0]);
+  });
+});
+
+describe('?ronda=N', () => {
+  it.each([2, 4, 6, 8])('?ronda=%i: la primera ronda ya usa el lado de esa ronda, y «Nueva partida» vuelve a empezar en ella', (n) => {
+    const b = banco({ tipo: 'partida', ronda: n }, 5);
+    const config = CURVA_PARTIDA.rondas[n - 1];
+    expect(b.ultima().ui.estado.config).toEqual(config);
+    expect(b.ultima().partida?.ronda).toBe(n);
+    expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${n}/8 · ${config?.lado}×${config?.lado}`);
+    b.terminar('perdida');
+    expect(b.continuar()).toBe('nuevaPartida');
+    expect(b.ultima().partida?.ronda).toBe(n);
+    expect(b.ultima().ui.estado.config).toEqual(config);
+  });
+});
+
+describe('modo práctica (?lado=N)', () => {
+  it('rondas sueltas con el lado fijo y «Otra ronda», sin progresión, ganes o pierdas', () => {
+    const b = banco({ tipo: 'practica', lado: 5 }, 11);
+    for (const resultado of ['ganada', 'perdida', 'ganada'] as const) {
+      expect(b.ultima().partida).toBeNull();
+      expect(b.ultima().ui.estado.config).toEqual({ ...CONFIG_INICIAL, lado: 5 });
+      expect(b.terminar(resultado)).toBe('fin');
+      expect(b.continuar()).toBe('otraRonda');
+    }
+    expect(b.rondas.map(lado)).toEqual([5, 5, 5, 5]);
+    expect(b.semillasUrl).toEqual([1001, 1002, 1003]);
+    expect(b.sesiones.at(-1)?.banda).toBe('Práctica · Ronda 4 · 2 ganadas · semilla 1003 · lado 5');
+    // En práctica no hay siguiente ronda ni nueva partida.
+    const antes = b.rondas.length;
+    b.juego.alContinuar('siguienteRonda');
+    b.juego.alContinuar('nuevaPartida');
+    expect(b.rondas).toHaveLength(antes);
+  });
+});
+
+describe('registro de las rondas', () => {
+  it('cada ronda de la partida se guarda con partida, rondaPartida y modo; pidioOtra solo al continuar', () => {
+    const b = banco(PARTIDA, 3);
+    b.terminar('ganada');
+    // Al terminar, la ronda se registra sin pidioOtra; se marca al pulsar continuar.
+    expect(b.juego.registros().at(-1)).toMatchObject({ partida: 1, rondaPartida: 1, modo: 'partida', pidioOtra: false });
+    b.continuar();
+    b.terminar('ganada');
+    b.continuar();
+    b.terminar('perdida');
+    b.continuar();
+    b.terminar('ganada');
+    const registros = b.juego.registros();
+    expect(registros.map((r) => [r.partida, r.rondaPartida, r.modo, r.resultado, r.pidioOtra])).toEqual([
+      [1, 1, 'partida', 'ganada', true],
+      [1, 2, 'partida', 'ganada', true],
+      [1, 3, 'partida', 'perdida', true],
+      [2, 1, 'partida', 'ganada', false],
+    ]);
+    expect(registros.map((r) => r.lado)).toEqual([3, 4, 5, 3]);
+    expect(registros.map((r) => r.semilla)).toEqual([semillaDeRonda(3, 1), semillaDeRonda(3, 2), semillaDeRonda(3, 3), semillaDeRonda(1001, 1)]);
+    expect(registros.map((r) => r.indice)).toEqual([1, 2, 3, 4]);
+    expect(registros.every((r) => r.avalanchaMax === 3)).toBe(true);
+    // Y se guardan en el almacén.
+    const guardado = JSON.parse(b.almacen.datos[CLAVE_REGISTRO] ?? '{}') as { registros: RegistroRonda[] };
+    expect(guardado.registros).toEqual(registros);
+  });
+
+  it('en práctica, el registro va sin partida ni ronda de partida', () => {
+    const b = banco({ tipo: 'practica', lado: 4 });
+    b.terminar('perdida');
+    expect(b.juego.registros().at(-1)).toMatchObject({ partida: null, rondaPartida: null, modo: 'practica', lado: 4 });
+  });
+
+  it('si el registro guardado no se puede leer, avisa una vez y no lo sobrescribe', () => {
+    const almacen = almacenFalso({ [CLAVE_REGISTRO]: 'no es json' });
+    const b = banco(PARTIDA, 1, almacen);
+    b.terminar('ganada');
+    b.continuar();
+    expect(b.mensajes).toHaveLength(1);
+    expect(almacen.datos[CLAVE_REGISTRO]).toBe('no es json');
+    expect(b.juego.registros()).toHaveLength(1);
+  });
+});
+
+describe('continuacionValida', () => {
+  const p = (fase: 'jugando' | 'rondaGanada' | 'ganada' | 'perdida') => ({ semilla: 1, ronda: 2, rondas: 8, fase });
+  it('otra ronda solo en práctica; siguiente solo tras ganar una ronda; nueva partida solo con la partida terminada', () => {
+    expect(continuacionValida('otraRonda', null)).toBe(true);
+    expect(continuacionValida('otraRonda', p('rondaGanada'))).toBe(false);
+    expect(continuacionValida('siguienteRonda', p('rondaGanada'))).toBe(true);
+    for (const f of ['jugando', 'ganada', 'perdida'] as const) expect(continuacionValida('siguienteRonda', p(f))).toBe(false);
+    expect(continuacionValida('siguienteRonda', null)).toBe(false);
+    expect(continuacionValida('nuevaPartida', p('ganada'))).toBe(true);
+    expect(continuacionValida('nuevaPartida', p('perdida'))).toBe(true);
+    for (const f of ['jugando', 'rondaGanada'] as const) expect(continuacionValida('nuevaPartida', p(f))).toBe(false);
+    expect(continuacionValida('nuevaPartida', null)).toBe(false);
+  });
+});
+
+describe('esFinDeRonda', () => {
+  it('avisa del fin en todos los fines (también los de partida) y en ningún otro momento', () => {
+    expect(esFinDeRonda('fin')).toBe(true);
+    expect(esFinDeRonda('rondaGanada')).toBe(true);
+    expect(esFinDeRonda('partidaPerdida')).toBe(true);
+    expect(esFinDeRonda('partidaGanada')).toBe(true);
+    expect(esFinDeRonda('jugando')).toBe(false);
+    expect(esFinDeRonda('animando')).toBe(false);
+  });
+});

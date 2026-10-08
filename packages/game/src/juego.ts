@@ -1,0 +1,235 @@
+// Controlador del juego: qué pasa al terminar una ronda y al continuar en cada fase (siguiente ronda, nueva partida u
+// otra ronda de práctica), el registro local y lo que se muestra de la sesión. Es puro respecto a la plataforma: no
+// usa PixiJS ni el DOM. Habla con la escena por la interfaz mínima `EscenaJuego` y con el navegador por `EntornoJuego`
+// y el `Almacen` inyectados, así que todo el cableado se prueba en Node con dobles. `main.ts` solo lo conecta.
+import type { ErrorConfig, Estado, Evento, Resultado } from '@pila/core';
+import { guardarRegistros, leerRegistros } from './almacenamiento.ts';
+import type { Almacen } from './almacenamiento.ts';
+import type { EstadoInterfaz } from './controlador.ts';
+import { aCsv } from './exportacion.ts';
+import type { ErrorExportacion } from './exportacion.ts';
+import type { Parametros } from './parametros.ts';
+import { partidaTerminada, resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
+import type { EstadoPartida, ResumenPartida } from './partida.ts';
+import { cerrarRegistro, marcarPidioOtra, seguimientoNuevo, seguirConfirmacion, seguirDeshacer } from './registro.ts';
+import type { RegistroRonda, Seguimiento } from './registro.ts';
+import { empezarJuego, rondaJuegoDePartida } from './rondas.ts';
+import type { RondaJuego } from './rondas.ts';
+import { resumenSesion } from './sesion.ts';
+import { TEXTOS, describirError, describirSesion, describirSesionPartidas } from './textos.ts';
+
+/**
+ * Una ronda para mostrar: su estado de interfaz inicial (con la configuración de la ronda, y con ella su lado) y la
+ * partida en la que se juega (`null` en modo práctica). La ronda puede tener otro lado que la anterior.
+ */
+export type Ronda = { readonly ui: EstadoInterfaz; readonly partida: EstadoPartida | null };
+
+/** Lo que la escena muestra de la sesión y de la partida. */
+export type InfoSesion = {
+  /** Texto de la izquierda de la banda superior («Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8»). */
+  readonly banda: string;
+  /** Línea de estadísticas de la sesión para el fin («Sesión: 2 partidas · mejor ronda 5 de 8»). */
+  readonly linea: string;
+  /** Resumen de la partida en curso, para su fin; `null` en modo práctica. */
+  readonly resumen: ResumenPartida | null;
+};
+
+/** Lo que puede pedir el jugador al terminar una ronda. */
+export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida';
+
+/** Lo mínimo que el controlador necesita de la escena (en el navegador, la de `render.ts`). */
+export type EscenaJuego = {
+  /** Muestra una ronda nueva, con su lado y su configuración: la escena se redibuja entera con ellos. */
+  readonly mostrarRonda: (ronda: Ronda) => void;
+  /** Actualiza la banda superior, las estadísticas y el resumen del fin. */
+  readonly fijarSesion: (info: InfoSesion) => void;
+  /** Un aviso en la línea de información; `error` lo pinta como error. */
+  readonly mostrarMensaje: (texto: string, error?: boolean) => void;
+};
+
+/** Lo que el controlador usa del navegador, inyectado. */
+export type EntornoJuego = {
+  /** Reloj en milisegundos, para la duración de cada ronda del registro. */
+  readonly ahoraMs: () => number;
+  /** Fecha en ISO 8601, para el cierre de cada registro. */
+  readonly fechaIso: () => string;
+  /** Una semilla aleatoria de 32 bits, para una partida nueva u otra ronda de práctica. */
+  readonly semillaAleatoria: () => number;
+  /** Sustituye la semilla de la URL sin recargar la página. */
+  readonly cambiarSemilla: (semilla: number) => void;
+  /** Copia un texto al portapapeles. */
+  readonly copiar: (texto: string) => Promise<Resultado<void, ErrorExportacion>>;
+};
+
+export type OpcionesJuego = {
+  readonly parametros: Parametros;
+  /** Identificador de la sesión (la página abierta). */
+  readonly sesion: string;
+  readonly almacen: Almacen;
+  readonly entorno: EntornoJuego;
+  readonly escena: EscenaJuego;
+};
+
+/** Los avisos que la escena da al controlador, más el arranque. */
+export type Juego = {
+  /** Muestra la primera ronda y la sesión, y avisa una vez si el registro guardado no se pudo leer. */
+  readonly iniciar: () => void;
+  readonly alConfirmar: (eventos: readonly Evento[]) => void;
+  readonly alDeshacer: () => void;
+  /** La ronda en curso terminó (tras su última cascada), con su estado final. */
+  readonly alFinDeRonda: (estado: Estado) => void;
+  /** El jugador pulsó continuar en un fin. */
+  readonly alContinuar: (continuacion: Continuacion) => void;
+  readonly alCopiar: () => Promise<void>;
+  /** Los registros en memoria (todos los leídos más los de esta sesión), para las pruebas y la depuración. */
+  readonly registros: () => readonly RegistroRonda[];
+  /** La ronda que se juega ahora. */
+  readonly actual: () => RondaJuego;
+};
+
+/**
+ * Si la continuación corresponde a la ronda en curso: otra ronda solo en práctica, la siguiente solo tras ganar una
+ * ronda de la partida que no es la última, y una partida nueva solo con la partida terminada (ganada o perdida).
+ */
+export function continuacionValida(continuacion: Continuacion, partida: EstadoPartida | null): boolean {
+  switch (continuacion) {
+    case 'otraRonda':
+      return partida === null;
+    case 'siguienteRonda':
+      return partida?.fase === 'rondaGanada';
+    case 'nuevaPartida':
+      return partida !== null && partidaTerminada(partida);
+  }
+}
+
+/**
+ * Crea el controlador con la primera ronda de los parámetros (una partida desde `?ronda=`, o práctica con `?lado=`).
+ * Si esa ronda no se puede crear, devuelve el error sin tocar la escena. Nunca lanza.
+ */
+export function crearJuego({ parametros, sesion, almacen, entorno, escena }: OpcionesJuego): Resultado<Juego, ErrorConfig> {
+  const { modo, jugador } = parametros;
+  const primera = empezarJuego(modo, parametros.semilla);
+  if (!primera.ok) return primera;
+
+  // Registro local. Si lo guardado no se puede leer, la sesión sigue sin guardar (para no sobrescribirlo) y se avisa
+  // una sola vez; las estadísticas en pantalla siguen.
+  const leidos = leerRegistros(almacen);
+  let registros: RegistroRonda[] = leidos.ok ? leidos.valor : [];
+  const guardar = leidos.ok;
+  let avisado = false;
+  const avisar = (texto: string): void => {
+    if (avisado) return;
+    avisado = true;
+    escena.mostrarMensaje(texto, false);
+  };
+  const persistir = (): void => {
+    if (!guardar) return;
+    const r = guardarRegistros(almacen, registros);
+    if (r.ok) registros = r.valor;
+    else avisar(describirError(r.error));
+  };
+
+  // Lo que se juega ahora vive en memoria. `numero` cuenta las rondas de la sesión y `numeroPartida` sus partidas,
+  // desde 1 (0 en práctica, que no tiene partidas).
+  let actual: RondaJuego = primera.valor;
+  let numero = 1;
+  let numeroPartida = actual.partida === null ? 0 : 1;
+  const nuevoSeguimiento = (r: RondaJuego): Seguimiento =>
+    seguimientoNuevo({ semilla: r.semilla, lado: r.ui.estado.config.lado, inicioMs: entorno.ahoraMs() });
+  let seguimiento = nuevoSeguimiento(actual);
+
+  const infoSesion = (): InfoSesion => {
+    const deLaSesion = registros.filter((r) => r.sesion === sesion);
+    const resumen = resumenSesion(deLaSesion);
+    const { partida } = actual;
+    const { lado } = actual.ui.estado.config;
+    if (partida === null) {
+      return {
+        banda: TEXTOS.bandaPractica(numero, resumen.ganadas, actual.semilla, lado, jugador),
+        linea: describirSesion(resumen),
+        resumen: null,
+      };
+    }
+    return {
+      banda: TEXTOS.bandaPartida({ jugador, partida: numeroPartida, ronda: partida.ronda, rondas: partida.rondas, lado, mejorRonda: resumen.mejorRonda }),
+      linea: describirSesionPartidas(resumen, partida.rondas),
+      resumen: resumenPartida(deLaSesion.filter((r) => r.partida === numeroPartida)),
+    };
+  };
+
+  const mostrar = (): void => {
+    escena.fijarSesion(infoSesion());
+    escena.mostrarRonda({ ui: actual.ui, partida: actual.partida });
+  };
+
+  return {
+    ok: true,
+    valor: {
+      iniciar: () => {
+        mostrar();
+        if (!leidos.ok) avisar(describirError(leidos.error));
+      },
+      alConfirmar: (eventos) => {
+        seguimiento = seguirConfirmacion(seguimiento, eventos);
+      },
+      alDeshacer: () => {
+        seguimiento = seguirDeshacer(seguimiento);
+      },
+      alFinDeRonda: (estado) => {
+        const { partida } = actual;
+        const registro = cerrarRegistro(seguimiento, estado, {
+          sesion,
+          jugador,
+          indice: numero,
+          finMs: entorno.ahoraMs(),
+          fecha: entorno.fechaIso(),
+          contexto: partida === null ? { modo: 'practica' } : { modo: 'partida', partida: numeroPartida, ronda: partida.ronda },
+        });
+        if (registro === null) return;
+        registros = [...registros, registro];
+        persistir();
+        // La partida avanza con el resultado: rondaGanada (se puede seguir), ganada o perdida.
+        if (partida !== null) actual = { ...actual, partida: terminarRonda(partida, registro.resultado) };
+        escena.fijarSesion(infoSesion());
+      },
+      alCopiar: async () => {
+        const total = registros.length;
+        const r = await entorno.copiar(aCsv(registros));
+        escena.mostrarMensaje(r.ok ? TEXTOS.registroCopiado(total) : TEXTOS.copiaFallida(describirError(r.error)), !r.ok);
+      },
+      // Continuar: la ronda siguiente de la partida, con la misma semilla de partida; u otra ronda suelta (práctica) o
+      // una partida nueva, con semilla nueva y la URL actualizada. Una continuación que no corresponde a la ronda en
+      // curso (por ejemplo, la siguiente ronda de una partida que no se ha ganado) no hace nada.
+      alContinuar: (continuacion) => {
+        const { partida } = actual;
+        let siguiente: Resultado<RondaJuego, ErrorConfig>;
+        let semillaNueva: number | null = null;
+        if (!continuacionValida(continuacion, partida)) return;
+        if (continuacion === 'siguienteRonda' && partida !== null) {
+          siguiente = rondaJuegoDePartida(siguienteRonda(partida));
+        } else {
+          semillaNueva = entorno.semillaAleatoria();
+          siguiente = empezarJuego(modo, semillaNueva);
+        }
+        if (!siguiente.ok) {
+          escena.mostrarMensaje(TEXTOS.configuracionInvalida(siguiente.error.campo, siguiente.error.motivo));
+          return;
+        }
+        // La ronda que acaba de terminar es la última registrada: el jugador pulsó continuar.
+        const ultima = registros.at(-1);
+        if (ultima !== undefined && ultima.sesion === sesion && ultima.indice === numero) {
+          registros = [...registros.slice(0, -1), marcarPidioOtra(ultima)];
+          persistir();
+        }
+        if (continuacion === 'nuevaPartida') numeroPartida++;
+        if (semillaNueva !== null) entorno.cambiarSemilla(semillaNueva);
+        actual = siguiente.valor;
+        numero++;
+        seguimiento = nuevoSeguimiento(actual);
+        mostrar();
+      },
+      registros: () => registros,
+      actual: () => actual,
+    },
+  };
+}

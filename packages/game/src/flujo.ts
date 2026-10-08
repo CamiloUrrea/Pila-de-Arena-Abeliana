@@ -91,6 +91,14 @@ export function accionContinuar(fase: FaseFlujo): AccionFlujo | null {
   }
 }
 
+/**
+ * Si en esta fase la ronda ha terminado y hay que avisar a quien lleva el juego (`alFinDeRonda`): en todos los fines,
+ * el de práctica y los tres de una partida. Es exactamente cuando hay algo con lo que continuar.
+ */
+export function esFinDeRonda(fase: FaseFlujo): boolean {
+  return accionContinuar(fase) !== null;
+}
+
 /** Qué significa Intro en cada fase: confirmar, saltar la animación o continuar (`accionContinuar`). */
 export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
   if (fase === 'jugando') return 'confirmar';
