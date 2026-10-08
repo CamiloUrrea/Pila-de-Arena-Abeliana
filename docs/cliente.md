@@ -1,6 +1,6 @@
 # Cliente web (`@pila/game`)
 
-El cliente dibuja con PixiJS una ronda real creada con `@pila/core`: arriba, los indicadores (semilla y lado, etiqueta de cadena, ritmo, medidor de desborde y tiradas); en el centro, la rejilla con los granos de cada celda dibujados como puntos; abajo, la mano y los recuentos del mazo. El jugador elige qué grano de la mano coloca, lo coloca sobre una celda, puede deshacer y ve una vista previa de lo que sumarán los granos, también al pasar el ratón por una celda. Al confirmar la tirada, la cascada se anima oleada a oleada a partir de los eventos del núcleo (T3.3a), con puntos flotantes, una etiqueta de cadena, ritmo ajustable y aceleración progresiva (T3.3b). Desde T3.6, dentro de cada oleada las celdas caen una a una, de dentro hacia afuera, y cada grano viaja a su vecina (la cascada con impacto). Los indicadores de la ronda llegan en T3.4. Al terminar una ronda se puede jugar otra sin recargar la página (T3.5a), con estadísticas de la sesión y un registro local de cada ronda para las pruebas con personas (T3.5b). Todavía no hay sonido.
+El cliente dibuja con PixiJS una ronda real creada con `@pila/core`: arriba, los indicadores (semilla y lado, etiqueta de cadena, ritmo, medidor de desborde y tiradas); en el centro, la rejilla con los granos de cada celda dibujados como puntos; abajo, la mano y los recuentos del mazo. El jugador elige qué grano de la mano coloca, lo coloca sobre una celda, puede deshacer y ve una vista previa de lo que sumarán los granos, también al pasar el ratón por una celda. Al confirmar la tirada, la cascada se anima oleada a oleada a partir de los eventos del núcleo (T3.3a), con puntos flotantes, una etiqueta de cadena, ritmo ajustable y aceleración progresiva (T3.3b). Desde T3.6, dentro de cada oleada las celdas caen una a una, de dentro hacia afuera, y cada grano viaja a su vecina (la cascada con impacto). Los indicadores de la ronda llegan en T3.4. Al terminar una ronda se puede jugar otra sin recargar la página (T3.5a), con estadísticas de la sesión y un registro local de cada ronda para las pruebas con personas (T3.5b). Desde T3.7 se juega una partida de 8 rondas con rejilla creciente (3×3, 4×4, 5×5 y desde la ronda 4, 6×6): ganar una ronda lleva a la siguiente, perder termina la partida y ganar la 8 la gana; las rondas sueltas siguen como modo práctica (`?lado=`). Todavía no hay sonido.
 
 ## Arrancarlo
 
@@ -19,13 +19,14 @@ La compilación usa una base relativa (`base: './'` en `vite.config.ts`): `dist/
 
 | Parámetro | Valores | Por defecto |
 | --- | --- | --- |
-| `semilla` | Entero de 0 a 4294967295, escrito solo con dígitos. | Una semilla aleatoria de 32 bits (`crypto.getRandomValues`). |
-| `lado` | Entero de 1 a 9, escrito solo con dígitos. | 3, el de `CONFIG_INICIAL`. |
+| `semilla` | Entero de 0 a 4294967295, escrito solo con dígitos. Identifica la **partida**: la semilla de cada ronda se deriva de ella (`semillaDeRonda`). En modo práctica es la de la ronda. | Una semilla aleatoria de 32 bits (`crypto.getRandomValues`). |
+| `ronda` | Entero de 1 a 8 (el número de rondas de la curva), escrito solo con dígitos. Empieza la partida en esa ronda, con su lado y su meta; útil para ver las rejillas grandes. | 1. |
+| `lado` | Entero de 1 a 9, escrito solo con dígitos. Activa el **modo práctica**: rondas sueltas con ese lado y la configuración de `CONFIG_INICIAL` (meta 5000), con «Otra ronda» y sin progresión. No se puede combinar con `ronda`. | Sin él, se juega una partida. |
 | `jugador` | De 1 a 24 caracteres entre letras (también acentuadas), cifras, espacio, guion y guion bajo; no solo espacios. | Sin jugador. |
 | `ritmo` | Uno de los ritmos permitidos: 0,25, 0,5, 0,75, 1, 1,5, 2, 3 o 4, con punto o con coma decimal (`0.5` o `0,5`). | 1. |
 | `temblor` | `0` (apagado) o `1` (encendido): el temblor de pantalla tras las oleadas grandes. Aunque valga `1`, se apaga si el sistema pide reducir el movimiento (`prefers-reduced-motion: reduce`). | 1. |
 
-Por ejemplo, `http://localhost:5173/?semilla=2026&lado=4&ritmo=0.5`. Un parámetro presente pero inválido (vacío, negativo, decimal donde no se admite, fuera de rango, un ritmo que no está en la lista o no numérico) no arranca el juego: la página muestra un mensaje en español con cada error. Los parámetros desconocidos se ignoran. La ronda se crea con `crearRonda({ ...CONFIG_INICIAL, lado }, semilla)`; si el núcleo rechaza la configuración, también se muestra el error.
+Por ejemplo, `http://localhost:5173/?semilla=2026&ronda=4&ritmo=0.5` (una partida desde la ronda 4, en 6×6) o `http://localhost:5173/?lado=4` (práctica en 4×4). Un parámetro presente pero inválido (vacío, negativo, decimal donde no se admite, fuera de rango, un ritmo que no está en la lista o no numérico), o `ronda` junto a `lado`, no arranca el juego: la página muestra un mensaje en español con cada error. Los parámetros desconocidos se ignoran. En una partida, cada ronda se crea con la configuración de su ronda en la curva del núcleo (`configDeRonda`) y su semilla derivada; en práctica, con `crearRonda({ ...CONFIG_INICIAL, lado }, semilla)`. Si el núcleo rechaza la configuración, también se muestra el error.
 
 ## Controles
 
@@ -41,12 +42,12 @@ Por ejemplo, `http://localhost:5173/?semilla=2026&lado=4&ritmo=0.5`. Un parámet
 | Clic o toque en «Confirmar», o `Intro` o `Espacio` | Confirma la tirada, si la mano está completa. Si no, un mensaje pide colocar todos los granos. |
 | Durante la cascada: cualquier clic o toque, o `Intro` | Salta al final de la animación. Lo demás no hace nada, salvo el ritmo y `Espacio`. |
 | Durante la cascada: mantener `Espacio` | Acelera la cascada ×4 mientras se mantiene (`CASCADA.factorAcelerar`); al soltarlo, o si la ventana pierde el foco, vuelve al ritmo elegido. La línea de información lo recuerda («Resolviendo… · Mantén Espacio: ×4 · Intro o clic: saltar») y, mientras se acelera, el ritmo de la banda superior dice «ritmo ×1 · Espacio ×4». No cambia nada de lo que se muestra, solo la velocidad del reloj. |
-| Con la ronda terminada: clic o toque en «Otra ronda», `Intro`, `Espacio`, `r` o `R` | Empieza una ronda nueva. |
+| Con la ronda terminada: clic o toque en el botón del fin, `Intro`, `Espacio`, `r` o `R` | Continúa: «Siguiente ronda (N×N)» tras ganar una ronda de la partida, «Nueva partida» al terminarla (ganada o perdida) y «Otra ronda» en modo práctica. |
 | `c` o `C` | Copia al portapapeles el registro local de todas las rondas guardadas, en CSV. Funciona en cualquier fase. |
 | `+` (o `=`) o `-` | Sube o baja el ritmo de la animación al siguiente valor permitido. `=` es un alias de `+`, porque en muchos teclados es la misma tecla sin Mayúsculas. Funciona en cualquier momento, también durante la cascada. |
 | Pasar el ratón por una celda | Vista previa de la colocación candidata (ver más abajo). |
 
-Las teclas no hacen nada con Ctrl, Alt o Cmd pulsados, para no interferir con los atajos del sistema y del navegador; Mayúsculas sí se admite, para que `Z` funcione. Las repeticiones automáticas de `Intro` (tecla mantenida) se ignoran, y las de `Espacio` solo aceleran: así, mantener `Espacio` tras confirmar acelera la cascada sin empezar otra ronda al llegar al final.
+Las teclas no hacen nada con Ctrl, Alt o Cmd pulsados, para no interferir con los atajos del sistema y del navegador; Mayúsculas sí se admite, para que `Z` funcione. Las repeticiones automáticas de `Intro` (tecla mantenida) se ignoran, y las de `Espacio` solo aceleran: así, mantener `Espacio` tras confirmar acelera la cascada sin continuar al llegar al final.
 
 **Regla de selección.** Al empezar se selecciona el primer grano de la mano. Tras colocar el grano `i` se selecciona el siguiente sin colocar con índice mayor que `i`; si no hay ninguno, el de menor índice sin colocar; y ninguno si la mano está completa. Tras deshacer se selecciona el grano deshecho. Así, colocar en orden recorre la mano de izquierda a derecha, y elegir una ficha a mano no hace volver al principio.
 
@@ -75,28 +76,43 @@ El cursor es una mano sobre las celdas cuando hay un grano seleccionado, sobre l
 
 **Aceleración progresiva.** Las cascadas largas van acelerando: todos los tiempos de la oleada `k` (anticipación, intervalo entre celdas, vuelo, impacto, pausa, presupuesto, vida de los puntos flotantes y temblor) se multiplican por `max(0,4; 0,9^(k − 1))`. La oleada 1 va a la duración base, cada oleada dura un 10 % menos que la anterior y desde la décima ninguna baja del 40 %. La adición no se acelera. El ritmo, y el ×4 de Espacio, se aplican además, sobre el reloj.
 
-**Fin de ronda y otra ronda.** Cuando acaba la cascada de la tirada que gana o pierde la ronda, un velo sobre el tablero muestra el título («RONDA GANADA» en amarillo o «RONDA PERDIDA» en rosa), los puntos sobre la meta («P / M»), las tiradas usadas («Tiradas usadas: k de N»), las estadísticas de la sesión («Sesión: 2 de 3 ganadas · racha 1 · mejor racha 2»), el botón primario «Otra ronda (Enter)» y, debajo, la pista «C: copiar registro». El botón, `Intro`, `Espacio`, `r` y `R` empiezan una ronda nueva sin recargar la página:
+**Partida.** Una partida tiene las rondas de la curva del núcleo (`CURVA_PARTIDA`: 8, con lados 3, 4, 5, 6, 6, 6, 6 y 6 y la meta de cada una; ver [`simulador.md`](simulador.md)). El cliente lee de la curva el número de rondas, el lado y la configuración de cada ronda; no supone 8 en ninguna parte. Cuando acaba la cascada de la tirada que termina la ronda, un velo sobre el tablero muestra el fin:
 
-- con una semilla nueva (`semillaAleatoria`, de `crypto.getRandomValues`), el mismo lado y el mismo ritmo;
-- el contador de ronda sube (empieza en 1) y se ve en la banda superior: «Ronda N · X ganadas · semilla S · lado L», precedido del jugador si lo hay («Ana · Ronda N · …»). Dura mientras la página siga abierta;
-- el medidor vuelve a 0 sin animación, y se borra cualquier cascada o mensaje pendiente;
-- la URL se actualiza con `history.replaceState` y `urlConSemilla`, sin recargar: la semilla nueva sustituye a la anterior y se conservan el lado, el ritmo y los parámetros desconocidos, en su orden. Recargar la página repite la ronda en curso;
-- si la ronda no se pudiera crear, se muestra el error de configuración en la línea de información.
+- **Ronda ganada (de la 1 a la 7):** título «RONDA k GANADA» en amarillo, los puntos sobre la meta («P / M»), las tiradas usadas, la ronda siguiente («Siguiente: ronda 4 de 8 · 6×6 · meta 23,5»), las estadísticas de la sesión y el botón primario «Siguiente ronda (6×6)». Al pulsarlo se juega la ronda siguiente con la misma semilla de partida; la URL no cambia.
+- **Ronda perdida (cualquiera):** la partida termina. Título «PARTIDA PERDIDA» en rosa, el resultado de la ronda («Ronda 3 de 8: P / M»), el resumen de la partida («Rondas superadas: 2 de 8» y «Puntos acumulados: X · mayor avalancha: N derrumbes»), las estadísticas de la sesión y el botón «Nueva partida (Enter)». Una derrota nunca ofrece la ronda siguiente.
+- **Ronda 8 ganada:** la partida se gana. Título «PARTIDA GANADA» en amarillo, el mismo resumen y «Nueva partida (Enter)».
+- **Modo práctica:** como antes, «RONDA GANADA» o «RONDA PERDIDA», los puntos, las tiradas usadas, las estadísticas y «Otra ronda (Enter)».
 
-`main.ts` crea las rondas con `nuevaRonda({ lado, semilla })` (de `rondas.ts`), que devuelve el estado de interfaz inicial o el error de configuración sin lanzar, también con una semilla inválida.
+Debajo del botón va la pista «C: copiar registro». El botón, `Intro`, `Espacio`, `r` y `R` continúan sin recargar la página. «Nueva partida» y «Otra ronda» usan una semilla nueva (`semillaAleatoria`, de `crypto.getRandomValues`) y actualizan la URL con `history.replaceState` y `urlConSemilla`: la semilla nueva sustituye a la anterior y se conservan los demás parámetros (también `ronda`, así que una partida nueva empieza en la misma ronda que la anterior), en su orden. En todos los casos se mantiene el ritmo, el medidor vuelve a 0 sin animación y se borra cualquier cascada o mensaje pendiente. Al cambiar de lado entre rondas, el tablero se redibuja con el lado nuevo (la disposición se calcula en cada dibujo con el lado de la ronda), sin animación propia. Si la ronda no se pudiera crear, se muestra el error en la línea de información.
 
-**Fases del flujo.** `flujo.ts` es la única fuente de verdad de qué entrada se acepta. `faseDeFlujo({ animando, estado })` da `animando` si hay una cascada en curso; si no, `fin` cuando la ronda ya no está en `colocando`, y `jugando` en otro caso. El render traduce cada tecla y cada clic a una acción y la pasa por `permitida(fase, accion)`:
+**La partida vive en memoria.** Recargar la página empieza una partida nueva desde la ronda de la URL (con la semilla de la URL, que es la de la última partida empezada), no retoma la ronda en curso.
 
-| Acción | `jugando` | `animando` | `fin` |
-| --- | --- | --- | --- |
-| Seleccionar, ciclar, colocar, deshacer, confirmar | Sí | No | No |
-| Saltar la animación | No | Sí | No |
-| Acelerar (mantener Espacio) | No | Sí | No |
-| Otra ronda | No | No | Sí |
-| Ritmo | Sí | Sí | Sí |
-| Copiar el registro | Sí | Sí | Sí |
+**Banda superior.** En una partida: «Partida P · Ronda r/8 · 6×6 · mejor m/8», precedido del jugador si lo hay. P es el número de la partida en la sesión (las partidas jugadas, contando la actual) y «mejor» la mayor ronda alcanzada en la sesión, que no aparece hasta terminar la primera ronda. En modo práctica: «Práctica · Ronda N · X ganadas · semilla S · lado L». Las estadísticas del fin, en una partida, son «Sesión: 2 partidas · mejor ronda 5 de 8»; en práctica, las de siempre («Sesión: 2 de 3 ganadas · racha 1 · mejor racha 2»).
 
-`interpretarAceptar(fase)` decide qué significa `Intro`: confirmar en `jugando`, saltar en `animando` y otra ronda en `fin`. `interpretarEspacio(fase, repetida)` hace lo mismo con `Espacio`, salvo en `animando`, donde significa acelerar (también en sus repeticiones automáticas); fuera de la cascada una repetición automática no significa nada. Un clic durante la cascada es «saltar» esté donde esté; con la ronda terminada, solo responde el botón «Otra ronda».
+`partida.ts` es el flujo puro de una partida, sin PixiJS:
+
+- `crearPartida(semilla, rondaInicial = 1, curva)` da `{ semilla, ronda, rondas, fase: 'jugando' }`, o `RondaFueraDeCurva` si la ronda inicial no existe.
+- `terminarRonda(p, resultado)`: ganar una ronda que no es la última lleva a `rondaGanada`, ganar la última a `ganada` y perder cualquiera a `perdida`. `siguienteRonda(p)` pasa de `rondaGanada` a la ronda siguiente, `jugando`. Fuera de su fase, ninguna de las dos cambia nada.
+- `configDeRondaActual`, `configSiguiente` (para anunciar la ronda siguiente; `null` tras la última) y `partidaTerminada`.
+- `semillaDeRonda(semillaPartida, ronda)`: la semilla de cada ronda, una función pura de 32 bits independiente de los flujos de azar del núcleo: suma a la semilla de la partida la ronda por la constante áurea (`0x9E3779B9`) y aplica el finalizador de MurmurHash3. Como ese finalizador es una biyección de 32 bits, con la misma partida dos rondas distintas nunca comparten semilla. El registro guarda la semilla de cada ronda, con la que la ronda se reproduce sola.
+- `resumenPartida(registros)`: rondas superadas, ronda alcanzada, puntos acumulados (suma de los puntos finales de cada ronda) y mayor avalancha, calculado de los registros de la partida.
+
+`rondas.ts` crea las rondas sin efectos: `empezarJuego(modo, semilla)` da la primera ronda de un juego nuevo (la ronda inicial de una partida o una ronda suelta de práctica), `rondaJuegoDePartida(partida)` la ronda en curso de una partida, y `nuevaRonda({ lado, semilla })` la de práctica. Devuelven el estado de interfaz inicial o el error de configuración sin lanzar, también con una semilla inválida.
+
+**Fases del flujo.** `flujo.ts` es la única fuente de verdad de qué entrada se acepta. `faseDeFlujo({ animando, estado, partida })` da `animando` si hay una cascada en curso; si no, `jugando` mientras la ronda está en `colocando`. Con la ronda terminada: `fin` en modo práctica (sin partida) y, en una partida, `rondaGanada`, `partidaPerdida` o `partidaGanada`, según `terminarRonda` (así la fase es correcta aunque la partida aún no se haya actualizado con el resultado). El render traduce cada tecla y cada clic a una acción y la pasa por `permitida(fase, accion)`:
+
+| Acción | `jugando` | `animando` | `fin` | `rondaGanada` | `partidaPerdida` | `partidaGanada` |
+| --- | --- | --- | --- | --- | --- | --- |
+| Seleccionar, ciclar, colocar, deshacer, confirmar | Sí | No | No | No | No | No |
+| Saltar la animación | No | Sí | No | No | No | No |
+| Acelerar (mantener Espacio) | No | Sí | No | No | No | No |
+| Otra ronda | No | No | Sí | No | No | No |
+| Siguiente ronda | No | No | No | Sí | No | No |
+| Nueva partida | No | No | No | No | Sí | Sí |
+| Ritmo | Sí | Sí | Sí | Sí | Sí | Sí |
+| Copiar el registro | Sí | Sí | Sí | Sí | Sí | Sí |
+
+`accionContinuar(fase)` es lo que hacen el botón del fin y `R`: otra ronda en `fin`, siguiente ronda en `rondaGanada` y nueva partida en `partidaPerdida` y `partidaGanada` (`null` fuera de un fin). `interpretarAceptar(fase)` decide qué significa `Intro`: confirmar en `jugando`, saltar en `animando` y continuar en un fin. `interpretarEspacio(fase, repetida)` hace lo mismo con `Espacio`, salvo en `animando`, donde significa acelerar (también en sus repeticiones automáticas); fuera de la cascada una repetición automática no significa nada. Un clic durante la cascada es «saltar» esté donde esté; con la ronda terminada, solo responde el botón del fin.
 
 **Banda inferior.** Las fichas de la mano van en una fila centrada, en el orden de la mano: el normal es un círculo casi blanco, el pesado un círculo mayor violeta con dos puntos y el explosivo una estrella roja. Una ficha ya colocada se atenúa y la seleccionada lleva un anillo. Debajo, la línea de información describe el grano seleccionado («Explosivo: +1 en la celda y +1 en cada vecina»), dice «Mano completa» o muestra el mensaje de la última acción imposible. A la derecha, el botón primario «Confirmar» y, debajo, «Deshacer»; cada uno se ve apagado cuando no se puede usar.
 
@@ -114,11 +130,12 @@ La lógica de presentación son funciones puras, sin PixiJS ni DOM, que se prueb
 | `src/cascada.ts` | `construirCascada(celdasAntes, eventos, lado, umbral, multiplicadorPorOleada)`: los pasos de la animación de una tirada, con su línea de tiempo. `muestrear(cascada, tMs)`: el cuadro de un instante. `ordenDerrumbe(celdas, rejilla)`: el orden de los derrumbes dentro de una oleada. `intervaloOleada(n)` y `duracionOleada(n)`: los tiempos de una oleada de `n` celdas. `factorAceleracion`, `valorGranoFuera` y `escalaPopup`: las fórmulas de la aceleración, del valor de un grano y de la escala de los puntos flotantes. | Sí |
 | `src/ritmo.ts` | `RITMOS`, los ritmos permitidos; `siguienteRitmo(actual, direccion)` y `formatearRitmo(ritmo)`. | Sí |
 | `src/flujo.ts` | `faseDeFlujo`, `permitida`, `interpretarAceptar` e `interpretarEspacio`: las fases del flujo y qué entrada acepta cada una. | Sí |
-| `src/registro.ts` | `RegistroRonda` y el seguimiento de la ronda en curso: `seguimientoNuevo`, `seguirConfirmacion`, `seguirDeshacer`, `cerrarRegistro`, `marcarPidioOtra`, `idSesion` y `esRegistro`. | Sí |
-| `src/sesion.ts` | `resumenSesion(registros)`: rondas, ganadas, perdidas, rachas y cuántas pidieron otra. | Sí |
+| `src/registro.ts` | `RegistroRonda` (versión 2) y el seguimiento de la ronda en curso: `seguimientoNuevo`, `seguirConfirmacion`, `seguirDeshacer`, `cerrarRegistro`, `marcarPidioOtra`, `idSesion`, `esRegistro` y `leerRegistro` (que también lee los de la versión 1). | Sí |
+| `src/sesion.ts` | `resumenSesion(registros)`: rondas, ganadas, perdidas, rachas, cuántas pulsaron continuar, partidas jugadas y mejor ronda alcanzada. | Sí |
+| `src/partida.ts` | El flujo de una partida: `crearPartida`, `terminarRonda`, `siguienteRonda`, `partidaTerminada`, `configDeRondaActual`, `configSiguiente`, `semillaDeRonda` y `resumenPartida`. | Sí |
 | `src/almacenamiento.ts` | `leerRegistros` y `guardarRegistros` sobre un `Almacen` inyectado (en el navegador, `localStorage`). Nunca lanzan. | Sí (con el almacén inyectado) |
 | `src/exportacion.ts` | `aCsv(registros)` y `copiarAlPortapapeles(texto, navegador)`, con el navegador inyectado. | Sí (con el navegador inyectado) |
-| `src/rondas.ts` | `nuevaRonda({ lado, semilla })`: una ronda nueva con su estado de interfaz inicial, o el error. | Sí |
+| `src/rondas.ts` | `empezarJuego(modo, semilla)`, `rondaJuegoDePartida(partida)`, `rondaDePartida(partida)` y `nuevaRonda({ lado, semilla })`: una ronda nueva con su estado de interfaz inicial, o el error. | Sí |
 | `src/indicadores.ts` | `proporcionMedidor`, `colorMedidor`, `puntosMostrados`, `describirIndicadores`, `fichasTiradas`, `suavizar` e `intensidadPulso`. | Sí |
 | `src/reproductor.ts` | `crearReproductor`, `avanzar`, `saltar`, `cuadroActual` y `terminado`: el tiempo de una cascada, inmutable. `ritmoEfectivo(ritmo, acelerando)`: el ritmo del reloj, ×4 mientras se mantiene Espacio. | Sí |
 | `src/previsualizacion.ts` | `calcularPrevistas(estado)`: la rejilla proyectada y los granos previstos por celda. `calcularPrevistasConCandidata(estado, indice, celda)`: lo mismo con una colocación hipotética más, y aparte lo que añade solo ella. | Sí |
@@ -199,7 +216,7 @@ Mientras se anima, las celdas se dibujan con el color de su carga (aunque tengan
 
 En la banda inferior, los botones van a la derecha, apilados en el alto de la fila de fichas: Confirmar arriba y Deshacer abajo, con el mismo ancho, limitado por el de la banda y por su alto. La fila de fichas se centra en la banda y deja a la izquierda el mismo espacio libre que ocupan los botones a la derecha, para quedar centrada sin tocarlos. El radio de las fichas es el mayor que cabe con cualquier número de fichas (de 1 a 12) y cualquier ventana; la descripción va debajo. `celdaEn`, `botonConfirmarEn` y `botonDeshacerEn` usan los mismos rectángulos que se dibujan: los huecos entre celdas y lo que queda fuera del tablero no son ninguna celda. `disponerMazo(ventana)` da el texto del mazo en el hueco libre de la izquierda de la fila de fichas, del mismo ancho que los botones, así que no pisa las fichas, los botones ni la línea de información.
 
-La banda superior (`disponerIndicadores(ventana)`) tiene dos filas, con los anchos como fracciones de la banda para que todo quepa sin solaparse con cualquier ventana. Arriba: el jugador (si lo hay), la ronda, las ganadas, la semilla y el lado (27 %), la etiqueta de cadena (57 %) y el ritmo (16 %). Abajo: la barra del medidor (56 %), su texto «P / M» (22 %) y las fichas de tiradas (22 %, colocadas con `disponerFichasTiradas`).
+La banda superior (`disponerIndicadores(ventana)`) tiene dos filas, con los anchos como fracciones de la banda para que todo quepa sin solaparse con cualquier ventana. Arriba: el texto de la partida o de la práctica (ver «Banda superior»; 27 %, con la letra que quepa), la etiqueta de cadena (57 %) y el ritmo (16 %). Abajo: la barra del medidor (56 %), su texto «P / M» (22 %) y las fichas de tiradas (22 %, colocadas con `disponerFichasTiradas`).
 
 **Celdas.** Cada celda es un rectángulo redondeado con un color según su carga (0 a 3; una carga mayor pero estable usa el de 3). Una celda con `umbral` granos o más se marca como inestable y usa su propio color. Fuera de una animación no debería verse ninguna, porque el núcleo siempre deja la rejilla estable.
 
@@ -257,7 +274,7 @@ Todo el aspecto vive en `src/tema.ts`, en el objeto `TEMA`:
 - **`animacion.popups`:** relleno amarillo `#FFE600` y contorno oscuro `#0A0420` de los puntos flotantes, tamaño del texto relativo a la celda (0,3), distancia al borde (0,3 celdas), ascenso (0,5 celdas), tramo final en que se desvanecen (0,4) y crecimiento por oleada (0,15) con su tope (2).
 - **`bandaSuperior`:** tamaño y colores de la etiqueta de cadena (`#F5F0FF`, con el multiplicador en `#FFE600`) y tamaño y color del texto de ritmo (`#B8AEE0`), relativos al alto de su rectángulo.
 - **`indicadores`:** margen de la banda superior; el medidor (barra `#22144D`, relleno por tramos `#00E5FF`, `#FFE600` y `#FF2E93`, texto `#F5F0FF` y constante del suavizado, 180 ms); las fichas de tiradas (llenas `#F5F0FF`, vacías con contorno `#6F6596`); el texto del mazo (`#B8AEE0`); y el contorno de celda cargada (`#F5F0FF`, la mitad del hueco entre celdas, opacidad de 0,5 a 1 con un período de 1200 ms).
-- **`finDeRonda`:** el velo (`#0A0420` con opacidad 0,92), el color del título (ganada `#FFE600`, perdida `#FF2E93`) y el del texto del resultado (`#F5F0FF`). El botón «Otra ronda» usa `botonPrimario`. Las estadísticas de la sesión y la pista de copiar usan el texto secundario (`#B8AEE0`). Su disposición la da `disponerFinDeRonda(ventana)`: el velo cubre la banda central y, dentro, una columna centrada con el título, las tres líneas (puntos, tiradas y sesión), el botón y la pista, escalada con el menor de los lados.
+- **`finDeRonda`:** el velo (`#0A0420` con opacidad 0,92), el color del título (ganada `#FFE600`, perdida `#FF2E93`) y el del texto del resultado (`#F5F0FF`). El botón de continuar («Otra ronda», «Siguiente ronda» o «Nueva partida») usa `botonPrimario`. Las estadísticas de la sesión y la pista de copiar usan el texto secundario (`#B8AEE0`). Su disposición la da `disponerFinDeRonda(ventana)`: el velo cubre la banda central y, dentro, una columna centrada con el título, las cuatro líneas del resultado (la primera en negrita y la de la sesión con el texto secundario; una vacía no se dibuja), el botón de continuar y la pista, escalada con el menor de los lados. `botonContinuarEn` dice si un punto cae en el botón.
 
 Los ritmos permitidos están en `RITMOS`, en `src/ritmo.ts`.
 - **`bandas`:** el reparto vertical. `BANDAS_INICIALES` reserva el 12 % para los indicadores, el 63 % para el tablero y el 25 % para la mano.
@@ -284,21 +301,21 @@ Los colores son provisionales: el arte definitivo sustituirá el tema sin tocar 
 - la etiqueta de cadena (y su multiplicador resaltado) contra el fondo: al menos 7; el texto de ritmo: al menos 4,5;
 - cada relleno del medidor contra la barra: al menos 3; la barra contra el fondo: al menos 1,2; los textos del medidor y del mazo contra el fondo: al menos 4,5; las fichas de tiradas contra el fondo: al menos 3;
 - el contorno de celda cargada contra la celda de carga 3 y contra el fondo: al menos 3; y, en el punto más tenue del pulso, mezclado sobre el fondo donde se dibuja, también 3;
-- en el fin de ronda, contra el velo mezclado sobre el fondo y sobre cada color de celda (peor caso): los títulos de ganada y perdida, el texto del resultado y el secundario (estadísticas y pista), al menos 4,5; el botón «Otra ronda», al menos 3, y su texto sobre el botón, al menos 4,5.
+- en el fin de ronda, contra el velo mezclado sobre el fondo y sobre cada color de celda (peor caso): los títulos de ganada y perdida, el texto del resultado y el secundario (estadísticas y pista), al menos 4,5; el botón de continuar, al menos 3, y su texto sobre el botón, al menos 4,5.
 
 ## Registro local y pruebas con personas
 
 Para medir las pruebas con personas (la puerta de H3: 10 rondas seguidas sin bonus y al menos 2 personas más que pidan otra ronda), el cliente guarda un registro de cada ronda terminada. **Es solo local:** se guarda en el `localStorage` de este navegador y nunca sale del dispositivo. No hay red, servidores ni analítica; lo único que se guarda es este registro.
 
-**Campos de cada ronda** (`RegistroRonda`, versión 1), en el orden de las columnas del CSV:
+**Campos de cada ronda** (`RegistroRonda`, versión 2), en el orden de las columnas del CSV:
 
 | Campo | Qué es |
 | --- | --- |
-| `version` | Versión del formato del registro (1). |
+| `version` | Versión del formato del registro (2). |
 | `sesion` | Identificador de la sesión: 8 caracteres hexadecimales aleatorios (`crypto.getRandomValues`) generados al cargar la página. |
 | `jugador` | La etiqueta de `?jugador=`, o vacío. |
-| `indice` | Número de la ronda en la sesión, desde 1. |
-| `semilla`, `lado` | Los de la ronda: con ellos y las mismas jugadas se reproduce. |
+| `indice` | Número de la ronda en la sesión, desde 1, contando todas las partidas. |
+| `semilla`, `lado` | Los de la ronda (en una partida, la semilla derivada de la de la partida): con ellos, la meta y las mismas jugadas se reproduce. |
 | `resultado` | `ganada` o `perdida`. |
 | `puntos`, `meta` | En centésimas, del estado final. |
 | `tiradasUsadas`, `tiradasTotales` | Confirmaciones hechas y tiradas de la ronda. |
@@ -306,14 +323,19 @@ Para medir las pruebas con personas (la puerta de H3: 10 rondas seguidas sin bon
 | `avalanchaMax` | El mayor número de derrumbes en una sola tirada (sumando todas sus oleadas). |
 | `deshacer` | Cuántas veces se usó Deshacer, también desde una ficha. |
 | `duracionMs` | Desde que empieza la ronda hasta que se llega al fin de ronda (tras la última cascada). |
-| `pidioOtra` | `true` si, al terminar, el jugador pidió otra ronda (botón, `Intro`, `Espacio` o `R`). La última ronda de cada sesión queda en `false` porque el jugador se fue. |
+| `pidioOtra` | `true` si, al terminar, el jugador **pulsó continuar** (botón, `Intro`, `Espacio` o `R`): otra ronda en práctica, siguiente ronda o nueva partida. Conserva el nombre de la versión 1, en la que solo existía «otra ronda». La última ronda de cada sesión queda en `false` porque el jugador se fue. |
 | `fecha` | Fecha del cierre, en ISO 8601. |
+| `partida` | Índice de la partida dentro de la sesión, desde 1; vacío en modo práctica. (Nuevo en la versión 2.) |
+| `rondaPartida` | Número de la ronda dentro de su partida, de 1 a 8; vacío en modo práctica. (Nuevo en la versión 2.) |
+| `modo` | `partida` o `practica`. (Nuevo en la versión 2.) |
 
-Al llegar al fin de ronda se cierra su registro (`cerrarRegistro`, con `pidioOtra` en `false`), se añade a la lista y se guarda. Al empezar otra ronda desde el fin de ronda, el último registro se marca con `pidioOtra` (`marcarPidioOtra`) y se vuelve a guardar. Las estadísticas en pantalla (`resumenSesion`) solo cuentan los registros de la sesión actual; el CSV incluye todos los guardados.
+Al llegar al fin de ronda se cierra su registro (`cerrarRegistro`, con `pidioOtra` en `false`), se añade a la lista y se guarda. Al continuar desde el fin (otra ronda, siguiente ronda o nueva partida), el último registro se marca con `pidioOtra` (`marcarPidioOtra`) y se vuelve a guardar. Las estadísticas en pantalla (`resumenSesion`) solo cuentan los registros de la sesión actual; el CSV incluye todos los guardados.
 
-**Almacenamiento.** Un objeto `{ version: 1, registros: [...] }` bajo la clave única `pila-arena-abeliana:registro`, con los 2000 registros más recientes como mucho. `leerRegistros` y `guardarRegistros` nunca lanzan: un JSON ilegible, una versión o estructura incorrectas o un almacén bloqueado dan un error tipado. Los registros mal formados se descartan al leer sin perder los buenos. Si lo guardado no se puede leer, la sesión sigue sin guardar (para no sobrescribir esos datos) y la línea de información lo avisa una sola vez; las estadísticas en pantalla siguen funcionando.
+**Versiones.** Los registros de la versión 1 (de antes de T3.7) guardados en el navegador se siguen leyendo (`leerRegistro`): se leen como rondas de práctica, sin partida ni ronda de partida, y al volver a guardar se escriben ya como versión 2. Las columnas nuevas van al final del CSV, que sigue con líneas CRLF y el mismo escapado.
 
-**Etiquetar al jugador.** Añade `?jugador=Ana` a la URL (por ejemplo `http://localhost:4173/?jugador=Ana`). La etiqueta se conserva al pasar de ronda.
+**Almacenamiento.** Un objeto `{ version: 1, registros: [...] }` (la versión de la envoltura, que no cambia; cada registro lleva la suya) bajo la clave única `pila-arena-abeliana:registro`, con los 2000 registros más recientes como mucho. `leerRegistros` y `guardarRegistros` nunca lanzan: un JSON ilegible, una versión o estructura incorrectas o un almacén bloqueado dan un error tipado. Los registros mal formados se descartan al leer sin perder los buenos. Si lo guardado no se puede leer, la sesión sigue sin guardar (para no sobrescribir esos datos) y la línea de información lo avisa una sola vez; las estadísticas en pantalla siguen funcionando.
+
+**Etiquetar al jugador.** Añade `?jugador=Ana` a la URL (por ejemplo `http://localhost:4173/?jugador=Ana`). La etiqueta se conserva al pasar de ronda y de partida.
 
 **Copiar el registro.** Pulsa `C` en cualquier momento: el CSV de todos los registros guardados va al portapapeles (`navigator.clipboard.writeText`) y la línea de información dice «Registro copiado: N rondas» o por qué no se pudo. El CSV tiene una cabecera, una fila por ronda, números sin formato regional, `true` y `false`, y los textos con comas, comillas o saltos de línea entre comillas (RFC 4180, líneas CRLF). Se puede pegar en una hoja de cálculo. En algunos navegadores el portapapeles solo funciona con `https` o en `localhost`.
 

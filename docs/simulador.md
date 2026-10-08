@@ -15,10 +15,11 @@ pnpm --filter @pila/sim simular -- --bot ciclico --rondas 20000
 | `--semilla <s>` | no | `1` | Semilla inicial, entero de 0 a 4294967295. |
 | `--desde <i>` | no | `0` | Índice global de la primera ronda del lote. |
 | `--salida <ruta>` | no | `resultados/<bot>-<semilla>-<desde>-<rondas>.jsonl` | Archivo de salida, relativo al directorio de trabajo. Se sobrescribe. Con `pnpm --filter` el directorio es `packages/sim`. |
+| `--ronda <n>` | no | — | Parte de la configuración de la ronda `n` de la curva de la partida (`configDeRonda(n)` de `@pila/core`), en vez de `CONFIG_INICIAL`. Entero de 1 al número de rondas de la curva (8); fuera de rango es un error de uso. `--config` y `--set` se aplican después, sobre ella. |
 | `--config <archivo.json>` | no | — | Anulaciones parciales de la configuración. Se fusionan en profundidad en `siembra` y `mazo` (por ejemplo `{"siembra":{"max":3}}` cambia solo el máximo). |
 | `--set campo=valor` | no | — | Repetible. Cambia un campo numérico de primer nivel: `lado`, `umbral`, `tiradas`, `tamanoMano`, `meta`, `multiplicadorPorOleada` o `topeOleadas`. Se aplica después de `--config`. |
 
-La configuración parte de `CONFIG_INICIAL`, aplica `--config` y luego cada `--set`, y la configuración efectiva se valida siempre con `validarConfig`.
+La configuración parte de `CONFIG_INICIAL` (o, con `--ronda`, de la de esa ronda de la curva), aplica `--config` y luego cada `--set`, y la configuración efectiva se valida siempre con `validarConfig`.
 
 Códigos de salida:
 
@@ -224,3 +225,56 @@ pnpm --filter @pila/sim informe -- resultados/t25b-*.jsonl --estricto
 ```
 
 Las metas de las rondas 2 y 3 son provisionales y no suben con el lado: con mano y tiradas fijas, los puntos bajan al crecer la rejilla, porque hay más celdas que cargar y los granos tardan más en llegar al borde. T6.2 definirá la curva real de dificultad entre rondas.
+
+Desde T3.7 estas tres configuraciones son las rondas 1 a 3 de la curva de la partida (`CURVA_PARTIDA`, en el núcleo), y se reproducen igual con `--ronda 1`, `--ronda 2` y `--ronda 3`. La prueba `packages/sim/test/calibracion.test.ts` comprueba que la curva coincide exactamente con ellas, para que haya una sola fuente de verdad.
+
+## Curva de la partida (T3.7)
+
+La partida del MVP tiene 8 rondas con rejilla creciente: lados 3, 4, 5, 6, 6, 6, 6 y 6. La rejilla crece con cada victoria hasta 6×6 en la ronda 4 y ahí se queda; desde entonces el reto sube por la meta. Es contenido de balance, no una regla del núcleo: vive en `packages/core/src/data/curva.ts` (`CURVA_PARTIDA` y `configDeRonda`, ver [`api-nucleo.md`](api-nucleo.md)) y no en la especificación. En todas las rondas la mano (5 granos), las tiradas (5), la siembra (0 a 2), el mazo (20/6/4) y el multiplicador (50) son los de `CONFIG_INICIAL`; solo cambian el lado y la meta. La prueba `packages/core/test/curva.test.ts` protege los valores (no las tasas): si cambian, debe ser con una nueva corrida del simulador y esta tabla.
+
+### Criterio de calibración
+
+- **Rondas 1 a 3:** las de T2.5, sin cambios.
+- **Ronda 4 (6×6), el mismo criterio que las rondas 2 y 3:** la meta es la **meta objetivo del aleatorio** que da `barrido` (el mayor entero M con el que el aleatorio gana al menos la fracción objetivo de las rondas; ver «Meta objetivo»), con 20000 rondas, semilla inicial 1 y los objetivos 0,7, 0,5 y 0,3. La ronda 2 tomó el objetivo 0,5 y la ronda 3 el 0,3; la ronda 4 toma el 0,3, el último usado, para que el suelo de dificultad (la tasa del aleatorio) no vuelva a subir. Con el barrido de lado 6 y multiplicador 50, esa meta es 23,5 puntos (2350 centésimas).
+- **Rondas 5 a 8 (6×6), provisionales:** la meta sube para que la tasa de victoria del **bot más fuerte** (el de mayor tasa entre los cinco) baje en pasos aproximadamente iguales desde su valor en la ronda 4 (99,92 %, el borde) hasta ≈25 % en la ronda 8. Los objetivos son 81,19 %, 62,46 %, 43,73 % y 25,00 %; para cada uno se elige, entre las metas múltiplo de 50 centésimas (como las de las rondas 1 a 3), la que deja la tasa del más fuerte más cerca del objetivo. Las tasas se derivan de los potenciales de cada bot (20000 rondas con meta inalcanzable, semilla inicial 1; ver «Propiedad del potencial») y después se comprueban simulando con la meta real.
+
+Las rondas 5 a 8 son **provisionales**: los poderes (H5) harán más fuertes al jugador y T6.2 recalibrará toda la curva con ellos.
+
+### Tabla de la curva
+
+Tasas de victoria con 20000 rondas por bot y ronda, semilla inicial 1, medidas con `simular --ronda n` (coinciden exactamente con las derivadas de los potenciales). En negrita, el bot más fuerte de cada ronda.
+
+| Ronda | Lado | Meta (centésimas) | Aleatorio | Avaro | Borde | Cargador | Cíclico | Más fuerte |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3 | 5000 | 50,35 % | 65,97 % | 41,39 % | **68,83 %** | 50,84 % | cargador |
+| 2 | 4 | 4650 | 51,26 % | 46,71 % | 30,26 % | **85,35 %** | 56,49 % | cargador |
+| 3 | 5 | 4250 | 30,09 % | 45,37 % | 39,18 % | **70,99 %** | 32,00 % | cargador |
+| 4 | 6 | 2350 | 31,44 % | 99,28 % | **99,92 %** | 81,48 % | 54,84 % | borde |
+| 5 (provisional) | 6 | 3450 | 12,03 % | 79,88 % | **81,69 %** | 57,66 % | 24,88 % | borde |
+| 6 (provisional) | 6 | 3800 | 8,82 % | **62,98 %** | 62,29 % | 49,55 % | 18,09 % | avaro |
+| 7 (provisional) | 6 | 4150 | 6,46 % | **44,04 %** | 40,97 % | 41,52 % | 12,70 % | avaro |
+| 8 (provisional) | 6 | 5000 | 2,96 % | 11,48 % | 7,83 % | **25,29 %** | 4,71 % | cargador |
+
+En 6×6, los potenciales (puntos con meta inalcanzable) son muy distintos de los de las rejillas pequeñas: el borde y el avaro tienen una media de unos 40 puntos con poca desviación (6,6 y 7,7), el cargador una media parecida (39,2) con mucha más (18,4), y el aleatorio solo 20,1 (desviación 12,4). Por eso la meta de la ronda 4, puesta para el aleatorio, deja ganar casi siempre a los voraces, y a partir de unos 43 puntos el cargador, que apuesta a una gran avalancha final, pasa a ser el más fuerte.
+
+### Informe estricto y alarmas
+
+El informe estricto de las 8 configuraciones × 5 bots × 20000 rondas termina con **código 1: saltan 7 alarmas**. No se silencian; son consecuencia directa del criterio y de no tocar la mano ni las tiradas:
+
+- **(a) en las rondas 6, 7 y 8:** el aleatorio gana el 8,82 %, el 6,46 % y el 2,96 %, por debajo del 10 %. Es lo esperado al bajar el bot más fuerte hasta el 25 %: el suelo de dificultad queda muy por debajo. En las rondas finales de una partida es aceptable que jugar sin criterio casi nunca gane, pero hay que vigilarlo cuando lleguen los poderes.
+- **(b) en las rondas 4, 5, 6 y 7:** en 6×6 el cargador no supera al borde (diferencia emparejada de −18,4, −24,0, −12,8 y +0,6 pp, con el extremo inferior del intervalo ≤ 0). Con metas moderadas, cargar las celdas del perímetro y dejar que se derrumben pronto es más fiable que acumular para una sola gran avalancha. En la ronda 8 (meta 5000) el cargador vuelve a ganar al borde por 17,5 pp. La alarma (b) mide una estrategia concreta del bot, no la habilidad: la ventaja de habilidad (alarma f, mejor de avaro y cargador sobre el aleatorio) es de 22 a 68 pp en todas las rondas, muy por encima de los 10 pp.
+
+Ninguna otra alarma salta: ni (c) desviación mayor que la media, ni (d) avalanchas uniformes, ni (e) oleadas cerca del tope, ni (f).
+
+Para reproducir la tabla y el informe (unos 3 minutos; no entra en `pnpm check`), con `<bot>` cada uno de `aleatorio`, `avaro`, `borde`, `cargador` y `ciclico`, y `<n>` de 1 a 8:
+
+```sh
+# Barrido de la ronda 4: meta objetivo del aleatorio en 6×6
+pnpm --filter @pila/sim barrido -- --lados 6 --multiplicadores 50 --rondas 20000 --semilla 1
+# Cada ronda de la curva con cada bot
+pnpm --filter @pila/sim simular -- --bot <bot> --rondas 20000 --semilla 1 --ronda <n> --salida resultados/t37-r<n>-<bot>.jsonl
+# Informe estricto de los 40 archivos (sale con código 1 por las 7 alarmas descritas)
+pnpm --filter @pila/sim informe -- resultados/t37-r*.jsonl --estricto
+```
+
+Con mano y tiradas fijas el objetivo de las rondas 5 a 8 se alcanza sin escalar nada más: basta con subir la meta. Lo que no se consigue es que el aleatorio siga por encima del 10 % (alarma a) ni que el cargador supere al borde en 6×6 con metas moderadas (alarma b).

@@ -2,7 +2,7 @@
 // `registro.ts`, bajo una única clave; nunca sale del dispositivo. Ninguna función lanza: cualquier fallo es un error
 // tipado y quien llama sigue sin registro.
 import type { Resultado } from '@pila/core';
-import { esRegistro } from './registro.ts';
+import { leerRegistro } from './registro.ts';
 import type { RegistroRonda } from './registro.ts';
 
 /** Lo que se usa de `localStorage`, para poder inyectar uno falso en las pruebas. */
@@ -13,7 +13,10 @@ export type Almacen = {
 
 /** Clave única del registro, con el prefijo del proyecto. */
 export const CLAVE_REGISTRO = 'pila-arena-abeliana:registro';
-/** Versión del objeto guardado: `{ version, registros }`. */
+/**
+ * Versión del objeto guardado: `{ version, registros }`. Es la envoltura, no los registros: cada registro lleva su
+ * propia versión (`VERSION_REGISTRO`), y los de la versión 1 se siguen leyendo.
+ */
 export const VERSION_ALMACEN = 1;
 /** Registros que se conservan como máximo: los más recientes. */
 export const MAXIMO_REGISTROS = 2000;
@@ -30,8 +33,8 @@ export type ErrorAlmacen =
 const detalle = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * Lee los registros guardados. Sin nada guardado devuelve una lista vacía. Los registros mal formados se descartan sin
- * perder los buenos; un JSON roto, una versión o estructura incorrectas, o un almacén que falla, dan un error.
+ * Lee los registros guardados. Sin nada guardado devuelve una lista vacía. Los registros de la versión 1 se leen como
+ * rondas de práctica (`leerRegistro`). Los registros mal formados se descartan sin perder los buenos; un JSON roto, una versión o estructura incorrectas, o un almacén que falla, dan un error.
  */
 export function leerRegistros(almacen: Almacen): Resultado<RegistroRonda[], ErrorAlmacen> {
   let texto: string | null;
@@ -54,7 +57,12 @@ export function leerRegistros(almacen: Almacen): Resultado<RegistroRonda[], Erro
     return { ok: false, error: { tipo: 'VersionDesconocida', version: String(datos.version) } };
   }
   if (!('registros' in datos) || !Array.isArray(datos.registros)) return { ok: false, error: { tipo: 'EstructuraInvalida' } };
-  return { ok: true, valor: (datos.registros as unknown[]).filter(esRegistro) };
+  const registros: RegistroRonda[] = [];
+  for (const x of datos.registros as unknown[]) {
+    const r = leerRegistro(x);
+    if (r !== null) registros.push(r);
+  }
+  return { ok: true, valor: registros };
 }
 
 /** Guarda los registros (como mucho los `MAXIMO_REGISTROS` más recientes) y devuelve los que quedaron guardados. */

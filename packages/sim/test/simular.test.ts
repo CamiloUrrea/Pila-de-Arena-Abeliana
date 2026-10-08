@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { CURVA_PARTIDA, configDeRonda } from '@pila/core';
+import { configOrdenada } from '../src/simulacion.ts';
 import { principal } from '../src/simular.ts';
 
 const temporal = mkdtempSync(join(tmpdir(), 'pila-cli-'));
@@ -40,6 +42,27 @@ describe('línea de comandos: configuración', () => {
     const r = ejecutar('--bot', 'ciclico', '--rondas', '5', '--salida', join(temporal, 'no.jsonl'), ...extra);
     expect(r.codigo).toBe(2);
     expect(r.errores.join('\n')).toMatch(/^error: /);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('--ronda %i parte de la configuración de esa ronda de la curva', (n) => {
+    const archivo = join(temporal, `ronda-${n}.jsonl`);
+    const r = ejecutar('--bot', 'ciclico', '--rondas', '2', '--ronda', String(n), '--salida', archivo);
+    expect(r.codigo).toBe(0);
+    const config = configDeRonda(n);
+    if (!config.ok) throw new Error('ronda fuera de la curva');
+    expect(cabecera(archivo).config).toEqual(configOrdenada(config.valor));
+  });
+
+  it('--set se aplica sobre la configuración de --ronda', () => {
+    const archivo = join(temporal, 'ronda-set.jsonl');
+    expect(ejecutar('--bot', 'ciclico', '--rondas', '2', '--ronda', '4', '--set', 'meta=1000000', '--salida', archivo).codigo).toBe(0);
+    expect(cabecera(archivo).config).toMatchObject({ lado: 6, meta: 1000000 });
+  });
+
+  it.each(['0', '9', '2.5', 'cuarta', ''])('--ronda %s da código 2', (n) => {
+    const r = ejecutar('--bot', 'ciclico', '--rondas', '2', '--ronda', n, '--salida', join(temporal, 'no.jsonl'));
+    expect(r.codigo).toBe(2);
+    expect(r.errores.join(' ')).toContain(`1 a ${CURVA_PARTIDA.rondas.length}`);
   });
 
   it('la configuración inválida explica el campo', () => {

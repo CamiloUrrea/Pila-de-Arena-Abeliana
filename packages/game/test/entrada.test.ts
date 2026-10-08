@@ -29,8 +29,8 @@ describe('accionDeTecla', () => {
     expect(tecla(t)).toEqual({ tipo: 'copiar' });
   });
 
-  it.each(['r', 'R'])('«%s» pide otra ronda', (t) => {
-    expect(tecla(t)).toEqual({ tipo: 'otraRonda' });
+  it.each(['r', 'R'])('«%s» continúa (otra ronda, siguiente ronda o nueva partida, según la fase)', (t) => {
+    expect(tecla(t)).toEqual({ tipo: 'continuar' });
   });
 
   it('Intro acepta; su repetición automática (tecla mantenida) no hace nada', () => {

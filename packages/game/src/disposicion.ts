@@ -230,8 +230,8 @@ export type DisposicionFinDeRonda = {
 };
 
 /**
- * Dispone el fin de ronda: un velo sobre la banda central y, dentro, el título, las tres líneas del resultado, el
- * botón «Otra ronda» y la pista de copiar, apilados y centrados. La columna se escala con el menor de los lados del velo, así que cabe en
+ * Dispone el fin de ronda o de partida: un velo sobre la banda central y, dentro, el título, las cuatro líneas del
+ * resultado, el botón de continuar y la pista de copiar, apilados y centrados. La columna se escala con el menor de los lados del velo, así que cabe en
  * cualquier ventana; una ventana degenerada da tamaños 0, nunca NaN.
  */
 export function disponerFinDeRonda(ventana: Ventana, tema: Tema = TEMA): DisposicionFinDeRonda {
@@ -241,23 +241,23 @@ export function disponerFinDeRonda(ventana: Ventana, tema: Tema = TEMA): Disposi
   const alto = Math.max(0, velo.alto - 2 * margen);
   // Alto de la columna: limitado por el alto disponible y por el ancho, para no estirarse en ventanas anchas.
   const columna = Math.min(alto, ancho * 0.7);
-  const hueco = columna * 0.058;
+  const hueco = columna * 0.045;
   let y = velo.y + margen + (alto - columna) / 2;
   const fila = (fraccion: number, anchoFila: number): Rect => {
     const r = { x: velo.x + (velo.ancho - anchoFila) / 2, y, ancho: anchoFila, alto: columna * fraccion };
     y += r.alto + hueco;
     return r;
   };
-  // 0,22 + 3 × 0,09 + 0,15 + 0,07 de alto, más cinco huecos de 0,058: la columna entera.
-  const titulo = fila(0.22, ancho);
-  const lineas = [fila(0.09, ancho), fila(0.09, ancho), fila(0.09, ancho)];
-  const boton = fila(0.15, Math.min(ancho, columna * 1.1));
-  const pista = fila(0.07, ancho);
+  // 0,18 + 4 × 0,085 + 0,14 + 0,06 de alto, más seis huecos de 0,045: 0,99 de la columna.
+  const titulo = fila(0.18, ancho);
+  const lineas = [fila(0.085, ancho), fila(0.085, ancho), fila(0.085, ancho), fila(0.085, ancho)];
+  const boton = fila(0.14, Math.min(ancho, columna * 1.1));
+  const pista = fila(0.06, ancho);
   return { velo, titulo, lineas, boton, pista };
 }
 
-/** Si `punto` cae dentro del botón «Otra ronda». */
-export function botonOtraRondaEn(punto: Punto, fin: DisposicionFinDeRonda): boolean {
+/** Si `punto` cae dentro del botón de continuar del fin («Otra ronda», «Siguiente ronda» o «Nueva partida»). */
+export function botonContinuarEn(punto: Punto, fin: DisposicionFinDeRonda): boolean {
   return contiene(fin.boton, punto);
 }
 

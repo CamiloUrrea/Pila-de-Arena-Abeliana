@@ -2,18 +2,22 @@
 // inmutable; el reloj, la fecha y el identificador de sesión los pone quien llama (`main.ts`).
 import type { Estado, Evento } from '@pila/core';
 
-/** Versión del formato de `RegistroRonda`. */
-export const VERSION_REGISTRO = 1;
+/** Versión del formato de `RegistroRonda`. La 1 (T3.5b) no tenía partida, ronda de la partida ni modo. */
+export const VERSION_REGISTRO = 2;
 
-/** Una ronda jugada (versión 1). Puntos y meta en centésimas. */
+/** Cómo se jugó la ronda: dentro de una partida o suelta, en modo práctica (`?lado=`). */
+export type ModoRegistro = 'partida' | 'practica';
+
+/** Una ronda jugada (versión 2). Puntos y meta en centésimas. */
 export type RegistroRonda = {
   readonly version: typeof VERSION_REGISTRO;
   /** Identificador de la sesión: la página abierta en la que se jugó. */
   readonly sesion: string;
   /** Etiqueta del jugador (`?jugador=`), o `null`. */
   readonly jugador: string | null;
-  /** Número de la ronda en la sesión, desde 1. */
+  /** Número de la ronda en la sesión, desde 1, contando todas las partidas. */
   readonly indice: number;
+  /** Semilla de la ronda (en una partida, la derivada de la semilla de la partida y del número de ronda). */
   readonly semilla: number;
   readonly lado: number;
   readonly resultado: 'ganada' | 'perdida';
@@ -28,11 +32,24 @@ export type RegistroRonda = {
   /** Cuántas veces se usó Deshacer (también desde una ficha). */
   readonly deshacer: number;
   readonly duracionMs: number;
-  /** Si, al terminar, el jugador pidió otra ronda. */
+  /**
+   * Si, al terminar, el jugador pulsó continuar: otra ronda (práctica), siguiente ronda o nueva partida. El nombre se
+   * conserva de la versión 1, en la que solo existía «otra ronda».
+   */
   readonly pidioOtra: boolean;
   /** Fecha del cierre, en ISO 8601. */
   readonly fecha: string;
+  /** Índice de la partida dentro de la sesión, desde 1; `null` en modo práctica. */
+  readonly partida: number | null;
+  /** Número de la ronda dentro de su partida (1 a 8); `null` en modo práctica. */
+  readonly rondaPartida: number | null;
+  readonly modo: ModoRegistro;
 };
+
+/** Dónde se jugó la ronda: en la partida `partida` como su ronda `ronda`, o en modo práctica. */
+export type Contexto =
+  | { readonly modo: 'partida'; readonly partida: number; readonly ronda: number }
+  | { readonly modo: 'practica' };
 
 /** Seguimiento de la ronda en curso, hasta cerrar su registro. */
 export type Seguimiento = {
@@ -80,7 +97,14 @@ export function seguirDeshacer(s: Seguimiento): Seguimiento {
 export function cerrarRegistro(
   s: Seguimiento,
   estadoFinal: Estado,
-  datos: { readonly sesion: string; readonly jugador: string | null; readonly indice: number; readonly finMs: number; readonly fecha: string },
+  datos: {
+    readonly sesion: string;
+    readonly jugador: string | null;
+    readonly indice: number;
+    readonly finMs: number;
+    readonly fecha: string;
+    readonly contexto: Contexto;
+  },
 ): RegistroRonda | null {
   if (estadoFinal.fase === 'colocando') return null;
   return {
@@ -101,10 +125,13 @@ export function cerrarRegistro(
     duracionMs: Math.max(0, datos.finMs - s.inicioMs),
     pidioOtra: false,
     fecha: datos.fecha,
+    partida: datos.contexto.modo === 'partida' ? datos.contexto.partida : null,
+    rondaPartida: datos.contexto.modo === 'partida' ? datos.contexto.ronda : null,
+    modo: datos.contexto.modo,
   };
 }
 
-/** Copia del registro con `pidioOtra` en `true`. */
+/** Copia del registro con `pidioOtra` en `true`: el jugador pulsó continuar. */
 export function marcarPidioOtra(r: RegistroRonda): RegistroRonda {
   return { ...r, pidioOtra: true };
 }
@@ -116,12 +143,9 @@ export function idSesion(aleatorio32: number): string {
 
 const esEntero = (v: unknown, min = 0): v is number => Number.isSafeInteger(v) && (v as number) >= min;
 
-/** Si un valor desconocido (por ejemplo, leído del almacenamiento) es un `RegistroRonda` bien formado. */
-export function esRegistro(x: unknown): x is RegistroRonda {
-  if (typeof x !== 'object' || x === null) return false;
-  const r = x as Record<string, unknown>;
+/** Los campos comunes a las versiones 1 y 2, bien formados. */
+function camposComunes(r: Record<string, unknown>): boolean {
   return (
-    r['version'] === VERSION_REGISTRO &&
     typeof r['sesion'] === 'string' &&
     (r['jugador'] === null || typeof r['jugador'] === 'string') &&
     esEntero(r['indice'], 1) &&
@@ -141,4 +165,29 @@ export function esRegistro(x: unknown): x is RegistroRonda {
     typeof r['pidioOtra'] === 'boolean' &&
     typeof r['fecha'] === 'string'
   );
+}
+
+/**
+ * Si un valor desconocido es un `RegistroRonda` de la versión 2 bien formado: en modo partida, con `partida` de 1 en
+ * adelante y `rondaPartida` de 1 en adelante; en modo práctica, con los dos a `null`.
+ */
+export function esRegistro(x: unknown): x is RegistroRonda {
+  if (typeof x !== 'object' || x === null) return false;
+  const r = x as Record<string, unknown>;
+  if (r['version'] !== VERSION_REGISTRO || !camposComunes(r)) return false;
+  if (r['modo'] === 'partida') return esEntero(r['partida'], 1) && esEntero(r['rondaPartida'], 1);
+  return r['modo'] === 'practica' && r['partida'] === null && r['rondaPartida'] === null;
+}
+
+/**
+ * Lee un registro guardado de cualquier versión conocida: uno de la versión 2 tal cual y uno de la versión 1 (de antes
+ * de las partidas) como una ronda de práctica, sin partida. Un valor mal formado da `null`.
+ */
+export function leerRegistro(x: unknown): RegistroRonda | null {
+  if (esRegistro(x)) return x;
+  if (typeof x !== 'object' || x === null) return null;
+  const r = x as Record<string, unknown>;
+  if (r['version'] !== 1 || !camposComunes(r)) return null;
+  const v2 = { ...r, version: VERSION_REGISTRO, partida: null, rondaPartida: null, modo: 'practica' };
+  return esRegistro(v2) ? v2 : null;
 }

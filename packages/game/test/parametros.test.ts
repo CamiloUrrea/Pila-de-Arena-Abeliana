@@ -9,18 +9,18 @@ const leer = (busqueda: string) => leerParametros(busqueda, generar);
 
 describe('parámetros de la URL', () => {
   it('lee valores válidos: ?semilla=2026&lado=4', () => {
-    expect(leer('?semilla=2026&lado=4')).toEqual({ ok: true, valor: { semilla: 2026, lado: 4, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?semilla=2026&lado=4')).toEqual({ ok: true, valor: { semilla: 2026, modo: { tipo: 'practica', lado: 4 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
   it('acepta los extremos: semilla 0 y 4294967295, lado 1 y 9; también sin «?»', () => {
-    expect(leer('semilla=0&lado=1')).toEqual({ ok: true, valor: { semilla: 0, lado: 1, ritmo: 1, jugador: null, temblor: true } });
-    expect(leer('?semilla=4294967295&lado=9')).toEqual({ ok: true, valor: { semilla: 4294967295, lado: 9, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('semilla=0&lado=1')).toEqual({ ok: true, valor: { semilla: 0, modo: { tipo: 'practica', lado: 1 }, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?semilla=4294967295&lado=9')).toEqual({ ok: true, valor: { semilla: 4294967295, modo: { tipo: 'practica', lado: 9 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
-  it('sin parámetros usa el lado por defecto (3) y la semilla de la función inyectada', () => {
+  it('sin parámetros es una partida desde la ronda 1 con la semilla de la función inyectada; con ?lado=, modo práctica', () => {
     expect(LADO_POR_DEFECTO).toBe(3);
-    expect(leer('')).toEqual({ ok: true, valor: { semilla: SEMILLA_INYECTADA, lado: 3, ritmo: 1, jugador: null, temblor: true } });
-    expect(leer('?lado=5')).toEqual({ ok: true, valor: { semilla: SEMILLA_INYECTADA, lado: 5, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('')).toEqual({ ok: true, valor: { semilla: SEMILLA_INYECTADA, modo: { tipo: 'partida', ronda: 1 }, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?lado=5')).toEqual({ ok: true, valor: { semilla: SEMILLA_INYECTADA, modo: { tipo: 'practica', lado: 5 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
   it('solo llama a la función de semilla cuando la URL no trae una', () => {
@@ -36,7 +36,7 @@ describe('parámetros de la URL', () => {
   });
 
   it('ignora los parámetros desconocidos', () => {
-    expect(leer('?modo=rapido&semilla=9&x=&lado=2&debug')).toEqual({ ok: true, valor: { semilla: 9, lado: 2, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?modo=rapido&semilla=9&x=&lado=2&debug')).toEqual({ ok: true, valor: { semilla: 9, modo: { tipo: 'practica', lado: 2 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
   it.each(['0', '10', '3.5', 'tres', '', '-1', '+3', ' 3', '3e0'])('rechaza lado=%j con un mensaje claro', (lado) => {
@@ -67,7 +67,7 @@ describe('parámetros de la URL', () => {
   it('propiedad: cualquier par válido se lee tal cual', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 0xffffffff }), fc.integer({ min: 1, max: 9 }), (semilla, lado) => {
-        expect(leer(`?lado=${lado}&semilla=${semilla}`)).toEqual({ ok: true, valor: { semilla, lado, ritmo: 1, jugador: null, temblor: true } });
+        expect(leer(`?lado=${lado}&semilla=${semilla}`)).toEqual({ ok: true, valor: { semilla, modo: { tipo: 'practica', lado }, ritmo: 1, jugador: null, temblor: true } });
       }),
     );
   });
@@ -75,14 +75,14 @@ describe('parámetros de la URL', () => {
 
 describe('parámetro ritmo', () => {
   it('lee ?ritmo=2 y, sin él, usa 1', () => {
-    expect(leer('?semilla=1&ritmo=2')).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: 2, jugador: null, temblor: true } });
-    expect(leer('?semilla=1')).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?semilla=1&ritmo=2')).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: 2, jugador: null, temblor: true } });
+    expect(leer('?semilla=1')).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
   it.each(RITMOS.map((r) => [r]))('acepta el ritmo permitido %d, con punto o con coma', (r) => {
-    expect(leer(`?semilla=1&ritmo=${r}`)).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: r, jugador: null, temblor: true } });
+    expect(leer(`?semilla=1&ritmo=${r}`)).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: r, jugador: null, temblor: true } });
     const conComa = String(r).replace('.', ',');
-    expect(leer(`?semilla=1&ritmo=${encodeURIComponent(conComa)}`)).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: r, jugador: null, temblor: true } });
+    expect(leer(`?semilla=1&ritmo=${encodeURIComponent(conComa)}`)).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: r, jugador: null, temblor: true } });
   });
 
   it.each(['0', '-1', '5', '1.2', '1,2', 'rapido', '', ' 1', '2e0', '0.30', '+2', '1.'])('rechaza ritmo=%j con un mensaje claro', (ritmo) => {
@@ -98,7 +98,7 @@ describe('parámetro ritmo', () => {
   });
 
   it('acepta valores equivalentes escritos con ceros de más, como 0.50', () => {
-    expect(leer('?semilla=1&ritmo=0.50')).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: 0.5, jugador: null, temblor: true } });
+    expect(leer('?semilla=1&ritmo=0.50')).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: 0.5, jugador: null, temblor: true } });
   });
 });
 
@@ -130,7 +130,7 @@ describe('urlConSemilla', () => {
 
   it('el resultado se lee de vuelta con leerParametros con la semilla nueva y el resto igual', () => {
     const r = leer(urlConSemilla('?lado=6&ritmo=3&semilla=1', 31337));
-    expect(r).toEqual({ ok: true, valor: { semilla: 31337, lado: 6, ritmo: 3, jugador: null, temblor: true } });
+    expect(r).toEqual({ ok: true, valor: { semilla: 31337, modo: { tipo: 'practica', lado: 6 }, ritmo: 3, jugador: null, temblor: true } });
   });
 
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 4294967296])('con la semilla inválida %d no lanza y deja la consulta igual', (s) => {
@@ -166,7 +166,7 @@ describe('parámetro jugador', () => {
     (jugador) => {
       expect(leer(`?semilla=1&jugador=${encodeURIComponent(jugador)}`)).toEqual({
         ok: true,
-        valor: { semilla: 1, lado: 3, ritmo: 1, jugador, temblor: true },
+        valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: 1, jugador, temblor: true },
       });
     },
   );
@@ -177,7 +177,7 @@ describe('parámetro jugador', () => {
   });
 
   it('sin jugador es null', () => {
-    expect(leer('?semilla=1')).toEqual({ ok: true, valor: { semilla: 1, lado: 3, ritmo: 1, jugador: null, temblor: true } });
+    expect(leer('?semilla=1')).toEqual({ ok: true, valor: { semilla: 1, modo: { tipo: 'partida', ronda: 1 }, ritmo: 1, jugador: null, temblor: true } });
   });
 
   it.each(['', '   ', 'abcdefghijklmnopqrstuvwxy', 'Ana,Luz', 'Ana"', "O'Neil", 'a/b', '<b>x</b>', 'tab\tx', 'a;b', 'Ana\nLuz'])(
@@ -197,6 +197,56 @@ describe('parámetro jugador', () => {
 
   it('urlConSemilla conserva el jugador', () => {
     const r = urlConSemilla(`?jugador=${encodeURIComponent('María José')}&lado=4&semilla=1`, 9);
-    expect(leer(r)).toEqual({ ok: true, valor: { semilla: 9, lado: 4, ritmo: 1, jugador: 'María José', temblor: true } });
+    expect(leer(r)).toEqual({ ok: true, valor: { semilla: 9, modo: { tipo: 'practica', lado: 4 }, ritmo: 1, jugador: 'María José', temblor: true } });
+  });
+});
+
+describe('leerParametros: partida (?ronda=) y modo práctica (?lado=)', () => {
+  const leer = (busqueda: string) => leerParametros(busqueda, () => 77);
+  const modo = (busqueda: string) => {
+    const r = leer(busqueda);
+    return r.ok ? r.valor.modo : null;
+  };
+
+  it('sin ?ronda= ni ?lado= es una partida desde la ronda 1', () => {
+    expect(modo('')).toEqual({ tipo: 'partida', ronda: 1 });
+    expect(modo('?semilla=5&ritmo=2&temblor=0&jugador=Ana')).toEqual({ tipo: 'partida', ronda: 1 });
+  });
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('?ronda=%i empieza la partida en esa ronda', (n) => {
+    expect(modo(`?ronda=${n}&semilla=3`)).toEqual({ tipo: 'partida', ronda: n });
+  });
+
+  it('?lado= es el modo práctica, sin progresión', () => {
+    expect(modo('?lado=6')).toEqual({ tipo: 'practica', lado: 6 });
+  });
+
+  it.each(['0', '9', '-1', '2.5', 'cuatro', '', ' 3', '+4', '04x'])('rechaza ronda=%j con un mensaje en español', (n) => {
+    const r = leer(`?ronda=${encodeURIComponent(n)}`);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errores.map((e) => e.campo)).toEqual(['ronda']);
+      expect(r.errores[0]?.recibido).toBe(n);
+      expect(r.errores[0]?.mensaje).toBe(`La ronda debe ser un número entero de 1 a 8; se recibió «${n}».`);
+    }
+  });
+
+  it('?ronda= y ?lado= juntos son un error que explica que no se combinan', () => {
+    const r = leer('?ronda=4&lado=5');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errores.map((e) => e.campo)).toEqual(['ronda']);
+      expect(r.errores[0]?.mensaje).toBe('La ronda (partida) y el lado (modo práctica) no se pueden usar juntos: quita uno de los dos.');
+    }
+  });
+
+  it('con ?ronda= y ?lado= inválidos a la vez, informa de los dos y de la combinación', () => {
+    const r = leer('?ronda=0&lado=0');
+    expect(r.ok ? [] : r.errores.map((e) => e.campo)).toEqual(['lado', 'ronda', 'ronda']);
+  });
+
+  it('urlConSemilla conserva ?ronda= para la partida nueva', () => {
+    expect(urlConSemilla('?ronda=4&semilla=1&ritmo=2', 9)).toBe('?ronda=4&semilla=9&ritmo=2');
+    expect(modo(urlConSemilla('?ronda=4&semilla=1', 9))).toEqual({ tipo: 'partida', ronda: 4 });
   });
 });

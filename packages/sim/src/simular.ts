@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CONFIG_INICIAL, validarConfig } from '@pila/core';
+import { CONFIG_INICIAL, CURVA_PARTIDA, configDeRonda, validarConfig } from '@pila/core';
 import type { Config, TipoGrano } from '@pila/core';
 import { BOTS } from './bots/index.ts';
 import { simularLote } from './simulacion.ts';
@@ -105,6 +105,7 @@ export function principal(argv: readonly string[], salidas: Salidas = CONSOLA): 
         salida: { type: 'string' },
         config: { type: 'string' },
         set: { type: 'string', multiple: true },
+        ronda: { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -119,7 +120,13 @@ export function principal(argv: readonly string[], salidas: Salidas = CONSOLA): 
     const semillaInicial = entero(values.semilla, 'semilla', 1, 0, 0xffffffff);
     const desde = entero(values.desde, 'desde', 0, 0, Number.MAX_SAFE_INTEGER);
 
+    // La base es la configuración de una ronda de la curva de la partida (`--ronda`) o, sin ella, CONFIG_INICIAL.
     let config: Config = CONFIG_INICIAL;
+    if (values.ronda !== undefined) {
+      const ronda = configDeRonda(entero(values.ronda, 'ronda', undefined, 1, CURVA_PARTIDA.rondas.length));
+      if (!ronda.ok) throw new ErrorDeUso(`--ronda ${values.ronda}: fuera de la curva (1 a ${ronda.error.rondas})`);
+      config = ronda.valor;
+    }
     if (values.config !== undefined) {
       let json: unknown;
       try {

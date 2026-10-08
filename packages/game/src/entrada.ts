@@ -8,7 +8,7 @@ export type AccionTecla =
   | { readonly tipo: 'aceptar' }
   | { readonly tipo: 'espacio'; readonly repetida: boolean }
   | { readonly tipo: 'ritmo'; readonly direccion: 1 | -1 }
-  | { readonly tipo: 'otraRonda' }
+  | { readonly tipo: 'continuar' }
   | { readonly tipo: 'copiar' };
 
 /**
@@ -28,7 +28,7 @@ export type Pulsacion = {
  * `z`, `Z` y Retroceso: deshacer. Intro: aceptar (confirmar, saltar la animación u otra ronda), salvo sus repeticiones
  * automáticas, para que mantenerla no encadene confirmar, saltar y otra ronda. Espacio: `espacio`, con su marca de
  * repetición, porque mantenerlo durante la cascada la acelera (ver `interpretarEspacio`). `+` (o `=`, la misma
- * tecla sin Mayúsculas en muchos teclados) y `-`: subir y bajar el ritmo. `r` y `R`: otra ronda. `c` y `C`: copiar el registro. Cualquier otra tecla, o con Ctrl, Alt o Meta pulsado (atajos del sistema y del navegador): `null`.
+ * tecla sin Mayúsculas en muchos teclados) y `-`: subir y bajar el ritmo. `r` y `R`: continuar (otra ronda, siguiente ronda o nueva partida, según la fase). `c` y `C`: copiar el registro. Cualquier otra tecla, o con Ctrl, Alt o Meta pulsado (atajos del sistema y del navegador): `null`.
  * Mayúsculas no cuenta como modificador, para que `Z` y `+` (con Mayúsculas en muchos teclados) funcionen.
  */
 export function accionDeTecla({ tecla, ctrl, alt, meta, repetida = false }: Pulsacion): AccionTecla | null {
@@ -54,7 +54,7 @@ export function accionDeTecla({ tecla, ctrl, alt, meta, repetida = false }: Puls
       return { tipo: 'ritmo', direccion: -1 };
     case 'r':
     case 'R':
-      return { tipo: 'otraRonda' };
+      return { tipo: 'continuar' };
     case 'c':
     case 'C':
       return { tipo: 'copiar' };

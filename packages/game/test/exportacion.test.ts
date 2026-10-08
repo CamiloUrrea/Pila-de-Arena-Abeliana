@@ -5,7 +5,7 @@ import type { RegistroRonda } from '../src/registro.ts';
 
 function registro(indice: number, jugador: string | null): RegistroRonda {
   return {
-    version: 1,
+    version: 2,
     sesion: '0a1b2c3d',
     jugador,
     indice,
@@ -22,6 +22,10 @@ function registro(indice: number, jugador: string | null): RegistroRonda {
     duracionMs: 1234567.5,
     pidioOtra: indice !== 2,
     fecha: '2026-10-06T12:00:00.000Z',
+    // Los pares se juegan en una partida; los impares, en modo práctica.
+    partida: indice % 2 === 0 ? 1 : null,
+    rondaPartida: indice % 2 === 0 ? indice : null,
+    modo: indice % 2 === 0 ? 'partida' : 'practica',
   };
 }
 
@@ -62,7 +66,7 @@ function analizarCsv(texto: string): string[][] {
 }
 
 describe('aCsv', () => {
-  it('cabecera con las columnas en el orden del tipo y una fila por registro', () => {
+  it('cabecera con las columnas en el orden del tipo, las de la versión 2 al final, y una fila por registro', () => {
     const filas = analizarCsv(aCsv([registro(1, 'Ana'), registro(2, null), registro(3, 'José')]));
     expect(filas[0]).toEqual([
       'version',
@@ -82,6 +86,9 @@ describe('aCsv', () => {
       'duracionMs',
       'pidioOtra',
       'fecha',
+      'partida',
+      'rondaPartida',
+      'modo',
     ]);
     expect(filas).toHaveLength(4);
     expect(Object.keys(registro(1, null))).toEqual(COLUMNAS);
@@ -90,7 +97,7 @@ describe('aCsv', () => {
   it('números sin formato regional, booleanos como true y false, y null como campo vacío', () => {
     const [, ana, nadie] = analizarCsv(aCsv([registro(1, 'Ana'), registro(2, null)]));
     expect(ana).toEqual([
-      '1',
+      '2',
       '0a1b2c3d',
       'Ana',
       '1',
@@ -107,9 +114,15 @@ describe('aCsv', () => {
       '1234567.5',
       'true',
       '2026-10-06T12:00:00.000Z',
+      // Modo práctica: sin partida ni ronda de partida (campos vacíos).
+      '',
+      '',
+      'practica',
     ]);
     expect(nadie?.[2]).toBe('');
     expect(nadie?.[15]).toBe('false');
+    // En una partida: su índice, la ronda dentro de ella y el modo.
+    expect(nadie?.slice(17)).toEqual(['1', '2', 'partida']);
   });
 
   it('escapa comas, comillas y saltos de línea en el nombre del jugador', () => {

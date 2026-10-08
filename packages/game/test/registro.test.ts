@@ -26,7 +26,14 @@ const congelar = <T>(valor: T): T => {
   return valor;
 };
 
-const datosCierre = { sesion: 'abcd1234', jugador: 'Ana', indice: 1, finMs: 5000, fecha: '2026-10-06T12:00:00.000Z' };
+const datosCierre = {
+  sesion: 'abcd1234',
+  jugador: 'Ana',
+  indice: 1,
+  finMs: 5000,
+  fecha: '2026-10-06T12:00:00.000Z',
+  contexto: { modo: 'partida', partida: 2, ronda: 3 },
+} as const;
 
 /** Oleadas y derrumbes de una tirada calculados directamente de sus eventos. */
 function directo(eventos: readonly Evento[]): { oleadas: number; derrumbes: number } {
@@ -76,7 +83,7 @@ describe('seguimiento de una ronda', () => {
     const s: Seguimiento = { semilla: 2026, lado: 3, inicioMs: 1000, tiradas: 5, oleadasMax: 4, avalanchaMax: 9, deshacer: 2 };
     const r = cerrarRegistro(s, t.despues, datosCierre);
     expect(r).toEqual({
-      version: 1,
+      version: 2,
       sesion: 'abcd1234',
       jugador: 'Ana',
       indice: 1,
@@ -93,8 +100,15 @@ describe('seguimiento de una ronda', () => {
       duracionMs: 4000,
       pidioOtra: false,
       fecha: '2026-10-06T12:00:00.000Z',
+      partida: 2,
+      rondaPartida: 3,
+      modo: 'partida',
     });
     expect(cerrarRegistro(s, t.antes, datosCierre)).toBeNull();
+    // En modo práctica, sin partida ni ronda de partida.
+    const practica = cerrarRegistro(s, t.despues, { ...datosCierre, contexto: { modo: 'practica' } });
+    expect(practica).toMatchObject({ partida: null, rondaPartida: null, modo: 'practica' });
+    expect(practica !== null && esRegistro(practica)).toBe(true);
   });
 
   it('marcarPidioOtra devuelve una copia y no modifica el original', () => {
@@ -167,7 +181,7 @@ describe('sesión simulada con registro', () => {
       if (!ronda.ok) throw new Error('ronda rechazada');
       const { final, seguimiento } = jugarRonda(ronda.valor, semilla + 1, seguimientoNuevo({ semilla, lado: 3, inicioMs: reloj }));
       reloj += 60_000;
-      const r = cerrarRegistro(seguimiento, final, { sesion, jugador: null, indice: i + 1, finMs: reloj, fecha: `f${i}` });
+      const r = cerrarRegistro(seguimiento, final, { sesion, jugador: null, indice: i + 1, finMs: reloj, fecha: `f${i}`, contexto: { modo: 'practica' } });
       if (r === null) throw new Error('la ronda no terminó');
       registros = [...registros, r];
     }

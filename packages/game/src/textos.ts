@@ -6,6 +6,8 @@ import type { ErrorAlmacen } from './almacenamiento.ts';
 import type { ErrorCascada } from './cascada.ts';
 import type { ErrorExportacion } from './exportacion.ts';
 import type { ErrorParametro } from './parametros.ts';
+import { configSiguiente } from './partida.ts';
+import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import type { ResumenSesion } from './sesion.ts';
 import type { ErrorControlador } from './controlador.ts';
 import type { Indicadores } from './indicadores.ts';
@@ -18,9 +20,28 @@ export const TEXTOS = {
   /** Línea de información durante la cascada, con la pista de controles: «Resolviendo… · Mantén Espacio: ×4 · …». */
   resolviendoConPista: (factor: string): string => `Resolviendo… · Mantén Espacio: ${factor} · Intro o clic: saltar`,
   otraRonda: 'Otra ronda (Enter)',
-  /** «Ronda N · X ganadas · semilla S · lado L», precedido del jugador si lo hay. */
-  informacion: (ronda: number, ganadas: number, semilla: number, lado: number, jugador: string | null = null): string =>
-    `${jugador === null ? '' : `${jugador} · `}${describirContadorRonda(ronda)} · ${ganadas} ${ganadas === 1 ? 'ganada' : 'ganadas'} · semilla ${semilla} · lado ${lado}`,
+  nuevaPartida: 'Nueva partida (Enter)',
+  /** «Siguiente ronda (5×5)». */
+  siguienteRonda: (lado: number): string => `Siguiente ronda (${describirLado(lado)})`,
+  /** Banda superior en una partida: «Ana · Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8». */
+  bandaPartida: (b: {
+    readonly jugador: string | null;
+    readonly partida: number;
+    readonly ronda: number;
+    readonly rondas: number;
+    readonly lado: number;
+    readonly mejorRonda: number;
+  }): string =>
+    [
+      ...(b.jugador === null ? [] : [b.jugador]),
+      `Partida ${b.partida}`,
+      `Ronda ${b.ronda}/${b.rondas}`,
+      describirLado(b.lado),
+      ...(b.mejorRonda > 0 ? [`mejor ${b.mejorRonda}/${b.rondas}`] : []),
+    ].join(' · '),
+  /** Banda superior en modo práctica: «Práctica · Ronda N · X ganadas · semilla S · lado L», con el jugador delante. */
+  bandaPractica: (ronda: number, ganadas: number, semilla: number, lado: number, jugador: string | null = null): string =>
+    `${jugador === null ? '' : `${jugador} · `}Práctica · ${describirContadorRonda(ronda)} · ${ganadas} ${ganadas === 1 ? 'ganada' : 'ganadas'} · semilla ${semilla} · lado ${lado}`,
   pistaCopiar: 'C: copiar registro',
   registroCopiado: (rondas: number): string => `Registro copiado: ${rondas} ${rondas === 1 ? 'ronda' : 'rondas'}`,
   copiaFallida: (motivo: string): string => `No se pudo copiar el registro: ${motivo}`,
@@ -192,30 +213,85 @@ export function formatearPuntos(centesimas: number): string {
   return `${signo}${Math.floor(v / 100)}${decimales === '' ? '' : `,${decimales}`}`;
 }
 
+/** «5×5»: el tamaño de la rejilla. */
+export function describirLado(lado: number): string {
+  return `${lado}×${lado}`;
+}
+
+/** «1 derrumbe», «12 derrumbes». */
+export function describirDerrumbes(n: number): string {
+  return `${n} ${n === 1 ? 'derrumbe' : 'derrumbes'}`;
+}
+
 /** «Ronda 3»: el número de ronda de la sesión, desde 1. */
 export function describirContadorRonda(n: number): string {
   return `Ronda ${n}`;
 }
 
-/** Textos del fin de ronda; `null` si la ronda sigue en juego. */
+/** Textos del fin de ronda o de partida. */
 export type TextosFinDeRonda = {
-  /** «RONDA GANADA» o «RONDA PERDIDA». */
+  /** «RONDA GANADA», «RONDA PERDIDA», «RONDA 3 GANADA», «PARTIDA PERDIDA» o «PARTIDA GANADA». */
   readonly titulo: string;
-  /** «P / M» con `formatearPuntos`. */
-  readonly puntos: string;
-  /** «Tiradas usadas: k de N». */
-  readonly tiradas: string;
+  /** Si el título es un éxito (se pinta en el color de ganada) o no (en el de perdida). */
+  readonly exito: boolean;
+  /** Cuatro líneas, de arriba abajo; una vacía no se dibuja. */
+  readonly lineas: readonly [string, string, string, string];
+  /** «Otra ronda (Enter)», «Siguiente ronda (6×6)» o «Nueva partida (Enter)». */
   readonly boton: string;
 };
 
-export function describirFinDeRonda(estado: Estado): TextosFinDeRonda | null {
+/**
+ * Dónde terminó la ronda: en modo práctica, o en una partida (con su estado, ya actualizado o no con el resultado de
+ * la ronda, y el resumen de sus registros). `sesion` es la línea de estadísticas de la sesión.
+ */
+export type ContextoFin =
+  | { readonly modo: 'practica'; readonly sesion: string }
+  | { readonly modo: 'partida'; readonly partida: EstadoPartida; readonly resumen: ResumenPartida; readonly sesion: string };
+
+/**
+ * Textos del fin: en práctica, el resultado de la ronda y «Otra ronda»; tras ganar una ronda de una partida que no es
+ * la última, su resultado, la ronda siguiente (lado y meta) y «Siguiente ronda (N×N)»; al terminar la partida, ganada
+ * o perdida, su resumen y «Nueva partida». `null` si la ronda sigue en juego.
+ */
+export function describirFinDeRonda(estado: Estado, contexto: ContextoFin): TextosFinDeRonda | null {
   if (estado.fase === 'colocando') return null;
   const { meta, tiradas } = estado.config;
+  const ganada = estado.fase === 'ganada';
+  const puntos = `${formatearPuntos(estado.puntos)} / ${formatearPuntos(meta)}`;
+  const usadas = `Tiradas usadas: ${tiradas - estado.tiradasRestantes} de ${tiradas}`;
+  if (contexto.modo === 'practica') {
+    return {
+      titulo: ganada ? 'RONDA GANADA' : 'RONDA PERDIDA',
+      exito: ganada,
+      lineas: [puntos, usadas, contexto.sesion, ''],
+      boton: TEXTOS.otraRonda,
+    };
+  }
+  const { partida, resumen, sesion } = contexto;
+  const siguiente = configSiguiente(partida);
+  if (ganada && siguiente !== null) {
+    return {
+      titulo: `RONDA ${partida.ronda} GANADA`,
+      exito: true,
+      lineas: [
+        puntos,
+        usadas,
+        `Siguiente: ronda ${partida.ronda + 1} de ${partida.rondas} · ${describirLado(siguiente.lado)} · meta ${formatearPuntos(siguiente.meta)}`,
+        sesion,
+      ],
+      boton: TEXTOS.siguienteRonda(siguiente.lado),
+    };
+  }
   return {
-    titulo: estado.fase === 'ganada' ? 'RONDA GANADA' : 'RONDA PERDIDA',
-    puntos: `${formatearPuntos(estado.puntos)} / ${formatearPuntos(meta)}`,
-    tiradas: `Tiradas usadas: ${tiradas - estado.tiradasRestantes} de ${tiradas}`,
-    boton: TEXTOS.otraRonda,
+    titulo: ganada ? 'PARTIDA GANADA' : 'PARTIDA PERDIDA',
+    exito: ganada,
+    lineas: [
+      `Ronda ${partida.ronda} de ${partida.rondas}: ${puntos}`,
+      `Rondas superadas: ${resumen.rondasSuperadas} de ${partida.rondas}`,
+      `Puntos acumulados: ${formatearPuntos(resumen.puntosAcumulados)} · mayor avalancha: ${describirDerrumbes(resumen.avalanchaMax)}`,
+      sesion,
+    ],
+    boton: TEXTOS.nuevaPartida,
   };
 }
 
@@ -236,6 +312,12 @@ export function describirMazo(mazo: Indicadores['mazo']): string {
 /** «Tiradas 3/5»: las restantes sobre el total. */
 export function describirTiradas({ total, restantes }: Indicadores['tiradas']): string {
   return `Tiradas ${restantes}/${total}`;
+}
+
+/** «Sesión: 1 partida · mejor ronda 5 de 8», o «Sesión: 3 partidas» si aún no hay ninguna ronda de partida. */
+export function describirSesionPartidas(resumen: ResumenSesion, rondas: number): string {
+  const partidas = `${resumen.partidas} ${resumen.partidas === 1 ? 'partida' : 'partidas'}`;
+  return resumen.mejorRonda > 0 ? `Sesión: ${partidas} · mejor ronda ${resumen.mejorRonda} de ${rondas}` : `Sesión: ${partidas}`;
 }
 
 /** «Sesión: 2 de 3 ganadas · racha 1 · mejor racha 2». */

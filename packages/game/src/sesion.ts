@@ -8,8 +8,12 @@ export type ResumenSesion = {
   /** Victorias consecutivas contadas desde la última ronda hacia atrás; una derrota la rompe. */
   readonly rachaActual: number;
   readonly mejorRacha: number;
-  /** Registros en los que el jugador pidió otra ronda. */
+  /** Registros en los que el jugador pulsó continuar. */
   readonly pidioOtra: number;
+  /** Partidas distintas con alguna ronda registrada (las rondas de práctica no cuentan). */
+  readonly partidas: number;
+  /** La mayor ronda de partida registrada (`rondaPartida`), o 0 si no hay ninguna. */
+  readonly mejorRonda: number;
 };
 
 export function resumenSesion(registros: readonly RegistroRonda[]): ResumenSesion {
@@ -17,7 +21,11 @@ export function resumenSesion(registros: readonly RegistroRonda[]): ResumenSesio
   let racha = 0;
   let mejorRacha = 0;
   let pidioOtra = 0;
+  let mejorRonda = 0;
+  const partidas = new Set<number>();
   for (const r of registros) {
+    if (r.partida !== null) partidas.add(r.partida);
+    if (r.rondaPartida !== null) mejorRonda = Math.max(mejorRonda, r.rondaPartida);
     if (r.resultado === 'ganada') {
       ganadas++;
       racha++;
@@ -27,5 +35,14 @@ export function resumenSesion(registros: readonly RegistroRonda[]): ResumenSesio
     }
     if (r.pidioOtra) pidioOtra++;
   }
-  return { rondas: registros.length, ganadas, perdidas: registros.length - ganadas, rachaActual: racha, mejorRacha, pidioOtra };
+  return {
+    rondas: registros.length,
+    ganadas,
+    perdidas: registros.length - ganadas,
+    rachaActual: racha,
+    mejorRacha,
+    pidioOtra,
+    partidas: partidas.size,
+    mejorRonda,
+  };
 }

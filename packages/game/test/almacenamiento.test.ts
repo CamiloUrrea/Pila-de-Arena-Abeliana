@@ -26,7 +26,7 @@ const roto: Almacen = {
 
 function registro(indice: number, jugador: string | null = null): RegistroRonda {
   return {
-    version: 1,
+    version: 2,
     sesion: 'abcd1234',
     jugador,
     indice,
@@ -43,6 +43,9 @@ function registro(indice: number, jugador: string | null = null): RegistroRonda 
     duracionMs: 61_250,
     pidioOtra: indice % 3 === 0,
     fecha: '2026-10-06T12:00:00.000Z',
+    partida: 1 + Math.floor((indice - 1) / 8),
+    rondaPartida: 1 + ((indice - 1) % 8),
+    modo: 'partida',
   };
 }
 
@@ -94,7 +97,12 @@ describe('almacenamiento del registro', () => {
       null,
       42,
       'texto',
-      { ...registro(9), version: 2 },
+      { ...registro(9), version: 3 },
+      { ...registro(9), partida: null },
+      { ...registro(9), rondaPartida: 0 },
+      { ...registro(9), modo: 'practica' },
+      { ...registro(9), modo: 'libre' },
+      { ...registro(9), modo: 'practica', partida: null, rondaPartida: 2 },
       { ...registro(9), resultado: 'empate' },
       { ...registro(9), puntos: '100' },
       { ...registro(9), indice: 0 },
@@ -103,6 +111,25 @@ describe('almacenamiento del registro', () => {
     ];
     const almacen = almacenFalso({ [CLAVE_REGISTRO]: JSON.stringify({ version: 1, registros: [malos[0], buenos[0], ...malos.slice(1), buenos[1]] }) });
     expect(leerRegistros(almacen)).toEqual({ ok: true, valor: buenos });
+  });
+
+  it('los registros de la versión 1 (antes de las partidas) se leen como rondas de práctica, junto a los de la 2', () => {
+    const v2 = registro(2);
+    // Un registro de la versión 1: los campos comunes, sin partida, rondaPartida ni modo.
+    const comunes: Record<string, unknown> = { ...registro(1) };
+    for (const campo of ['partida', 'rondaPartida', 'modo']) delete comunes[campo];
+    const v1 = { ...comunes, version: 1 };
+    const almacen = almacenFalso({ [CLAVE_REGISTRO]: JSON.stringify({ version: 1, registros: [v1, v2, { ...v1, puntos: -5 }] }) });
+    expect(leerRegistros(almacen)).toEqual({
+      ok: true,
+      valor: [{ ...comunes, version: 2, partida: null, rondaPartida: null, modo: 'practica' }, v2],
+    });
+  });
+
+  it('si lo guardado no se puede leer, guardar encima es decisión de quien llama: leer no lo toca', () => {
+    const almacen = almacenFalso({ [CLAVE_REGISTRO]: 'no es json' });
+    expect(leerRegistros(almacen).ok).toBe(false);
+    expect(almacen.datos[CLAVE_REGISTRO]).toBe('no es json');
   });
 
   it(`conserva solo los ${MAXIMO_REGISTROS} más recientes, en orden`, () => {

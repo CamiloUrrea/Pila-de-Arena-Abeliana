@@ -27,6 +27,10 @@ export { barajar, derivarFlujo, enteroEnRango, siguienteU32 } from './azar.ts';
 export { CONFIG_INICIAL } from './data/config-inicial.ts';
 export { DEFINICIONES_GRANOS } from './data/granos.ts';
 
+// Curva de la partida: la configuración de cada ronda.
+export { CURVA_PARTIDA, configDeRonda } from './data/curva.ts';
+export type { CurvaPartida, ErrorCurva } from './data/curva.ts';
+
 // Tipos.
 export type { ErrorResolucion } from './oleadas.ts';
 export type {

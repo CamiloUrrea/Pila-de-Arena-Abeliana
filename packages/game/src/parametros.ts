@@ -1,6 +1,7 @@
 // Parámetros de la URL. El parseo y la reescritura de la consulta son puros: sin DOM ni azar global. La semilla por
 // defecto la genera una función inyectada (`semillaAleatoria` en el navegador), así que el resultado de
 // `leerParametros` depende solo de sus argumentos.
+import { CURVA_PARTIDA } from '@pila/core';
 import { RITMOS, RITMO_POR_DEFECTO } from './ritmo.ts';
 import { formatearPuntos } from './textos.ts';
 
@@ -103,12 +104,19 @@ export function temblorActivo(temblorUrl: boolean, reducirMovimiento: boolean): 
 }
 
 /**
- * Parámetros de la URL; `ritmo` es el de la animación de la cascada, uno de `RITMOS`, `jugador` la etiqueta para
- * el registro local, o `null`, y `temblor` si se permite el temblor de pantalla (`?temblor=0` lo apaga).
+ * Qué se juega: una partida, que empieza en la ronda `ronda` (`?ronda=`, 1 por defecto), o el modo práctica de rondas
+ * sueltas con el lado `lado` (`?lado=`), sin progresión.
+ */
+export type Modo = { readonly tipo: 'partida'; readonly ronda: number } | { readonly tipo: 'practica'; readonly lado: number };
+
+/**
+ * Parámetros de la URL. `semilla` es la de la partida (la de cada ronda se deriva de ella) o, en práctica, la de la
+ * ronda; `ritmo` es el de la animación de la cascada, uno de `RITMOS`, `jugador` la etiqueta para el registro local,
+ * o `null`, y `temblor` si se permite el temblor de pantalla (`?temblor=0` lo apaga).
  */
 export type Parametros = {
   readonly semilla: number;
-  readonly lado: number;
+  readonly modo: Modo;
   readonly ritmo: number;
   readonly jugador: string | null;
   readonly temblor: boolean;
@@ -119,7 +127,7 @@ export const JUGADOR_MAXIMO = 24;
 
 export type ErrorParametro = {
   readonly tipo: 'ParametroInvalido';
-  readonly campo: 'semilla' | 'lado' | 'ritmo' | 'jugador' | 'temblor';
+  readonly campo: 'semilla' | 'lado' | 'ronda' | 'ritmo' | 'jugador' | 'temblor';
   /** Texto recibido en la URL, tal cual. */
   readonly recibido: string;
   /** Mensaje para el jugador, en español. */
@@ -159,10 +167,11 @@ function jugadorPermitido(texto: string): string | undefined {
 }
 
 /**
- * Lee `?semilla=<entero 0 a 4294967295>`, `?lado=<entero 1 a 9>`, `?ritmo=<uno de RITMOS>`, `?jugador=<texto>` y
- * `?temblor=<0 o 1>` de la parte de búsqueda de la URL (con o sin `?`). Un parámetro ausente toma su valor por defecto
- * (`generarSemilla()`, `LADO_POR_DEFECTO`, `RITMO_POR_DEFECTO`, sin jugador y con temblor); uno presente pero
- * inválido, incluido el vacío, es un error.
+ * Lee `?semilla=<entero 0 a 4294967295>`, `?ronda=<entero 1 al número de rondas de la curva>` o `?lado=<entero 1 a 9>`
+ * (modo práctica; no se pueden combinar), `?ritmo=<uno de RITMOS>`, `?jugador=<texto>` y `?temblor=<0 o 1>` de la
+ * parte de búsqueda de la URL (con o sin `?`). Un parámetro ausente toma su valor por defecto (`generarSemilla()`, una
+ * partida desde la ronda 1, `RITMO_POR_DEFECTO`, sin jugador y con temblor); uno presente pero inválido, incluido el
+ * vacío, es un error.
  * Los parámetros desconocidos se ignoran.
  */
 export function leerParametros(busqueda: string, generarSemilla: () => number): ResultadoParametros {
@@ -170,7 +179,7 @@ export function leerParametros(busqueda: string, generarSemilla: () => number): 
   const errores: ErrorParametro[] = [];
 
   const textoLado = url.get('lado');
-  let lado = LADO_POR_DEFECTO;
+  let lado: number | null = null;
   if (textoLado !== null) {
     const valor = enteroEnRango(textoLado, LADO_MINIMO, LADO_MAXIMO);
     if (valor === undefined) {
@@ -182,6 +191,31 @@ export function leerParametros(busqueda: string, generarSemilla: () => number): 
       });
     } else {
       lado = valor;
+    }
+  }
+
+  const textoRonda = url.get('ronda');
+  const rondas = CURVA_PARTIDA.rondas.length;
+  let ronda = 1;
+  if (textoRonda !== null) {
+    const valor = enteroEnRango(textoRonda, 1, rondas);
+    if (valor === undefined) {
+      errores.push({
+        tipo: 'ParametroInvalido',
+        campo: 'ronda',
+        recibido: textoRonda,
+        mensaje: `La ronda debe ser un número entero de 1 a ${rondas}; se recibió «${textoRonda}».`,
+      });
+    } else {
+      ronda = valor;
+    }
+    if (textoLado !== null) {
+      errores.push({
+        tipo: 'ParametroInvalido',
+        campo: 'ronda',
+        recibido: textoRonda,
+        mensaje: 'La ronda (partida) y el lado (modo práctica) no se pueden usar juntos: quita uno de los dos.',
+      });
     }
   }
 
@@ -248,7 +282,8 @@ export function leerParametros(busqueda: string, generarSemilla: () => number): 
   }
 
   if (errores.length > 0) return { ok: false, errores };
-  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), lado, ritmo, jugador, temblor } };
+  const modo: Modo = lado === null ? { tipo: 'partida', ronda } : { tipo: 'practica', lado };
+  return { ok: true, valor: { semilla: semilla ?? generarSemilla(), modo, ritmo, jugador, temblor } };
 }
 
 /** Semilla aleatoria de 32 bits del generador criptográfico (`crypto.getRandomValues`), para inyectarla. */

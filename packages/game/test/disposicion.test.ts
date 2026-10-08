@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import {
   botonConfirmarEn,
   botonDeshacerEn,
-  botonOtraRondaEn,
+  botonContinuarEn,
   celdaEn,
   disponer,
   disponerFichasTiradas,
@@ -117,6 +117,33 @@ describe('disposición', () => {
   it('rechaza un lado que no sea un entero ≥ 1', () => {
     expect(() => disponer(800, 600, 0)).toThrow(RangeError);
     expect(() => disponer(800, 600, 2.5)).toThrow(RangeError);
+  });
+
+  it.each([
+    [1280, 720],
+    [390, 844],
+    [800, 800],
+  ])('ventana %i×%i: al pasar de ronda con lados 3, 4, 5 y 6 el tablero ocupa el mismo cuadrado y las celdas encogen', (ancho, alto) => {
+    const disposiciones = [3, 4, 5, 6].map((lado) => disponer(ancho, alto, lado));
+    let anterior = Number.POSITIVE_INFINITY;
+    for (const [i, d] of disposiciones.entries()) {
+      const lado = i + 3;
+      expect(d.celdas).toHaveLength(lado);
+      expect(d.celdas.every((fila) => fila.length === lado)).toBe(true);
+      expect(d.celda).toBeLessThan(anterior);
+      anterior = d.celda;
+      // Mismo centro del tablero para cualquier lado: el cambio de rejilla no lo desplaza.
+      const primero = disposiciones[0]!;
+      expect(d.tablero.x + d.tablero.ancho / 2).toBeCloseTo(primero.tablero.x + primero.tablero.ancho / 2, 6);
+      expect(d.tablero.y + d.tablero.alto / 2).toBeCloseTo(primero.tablero.y + primero.tablero.alto / 2, 6);
+      // Todas las celdas dentro de la banda central.
+      for (const r of d.celdas.flat()) {
+        expect(r.x).toBeGreaterThanOrEqual(d.bandaCentral.x - EPS);
+        expect(r.y).toBeGreaterThanOrEqual(d.bandaCentral.y - EPS);
+        expect(r.x + r.ancho).toBeLessThanOrEqual(d.bandaCentral.x + d.bandaCentral.ancho + EPS);
+        expect(r.y + r.alto).toBeLessThanOrEqual(d.bandaCentral.y + d.bandaCentral.alto + EPS);
+      }
+    }
   });
 });
 
@@ -432,7 +459,7 @@ function comprobarFin(ancho: number, alto: number): void {
   const d = disponerFinDeRonda({ ancho, alto });
   const ventana = { x: 0, y: 0, ancho, alto };
   const piezas = [d.titulo, ...d.lineas, d.boton, d.pista];
-  expect(d.lineas).toHaveLength(3);
+  expect(d.lineas).toHaveLength(4);
   // El orden de arriba abajo: título, líneas, botón y pista.
   for (const [i, a] of piezas.entries()) {
     const b = piezas[i + 1];
@@ -470,23 +497,23 @@ describe('disposición del fin de ronda', () => {
     expect(JSON.stringify(disponerFinDeRonda({ ancho, alto }))).not.toContain('null');
   });
 
-  it('botonOtraRondaEn acierta dentro y falla fuera, también en el título', () => {
+  it('botonContinuarEn acierta dentro y falla fuera, también en el título', () => {
     const d = disponerFinDeRonda({ ancho: 800, alto: 600 });
     const b = d.boton;
-    expect(botonOtraRondaEn({ x: b.x + b.ancho / 2, y: b.y + b.alto / 2 }, d)).toBe(true);
-    expect(botonOtraRondaEn({ x: b.x, y: b.y }, d)).toBe(true);
-    expect(botonOtraRondaEn({ x: b.x - 1, y: b.y + 1 }, d)).toBe(false);
-    expect(botonOtraRondaEn({ x: b.x + b.ancho, y: b.y + 1 }, d)).toBe(false);
-    expect(botonOtraRondaEn({ x: b.x + 1, y: b.y - 1 }, d)).toBe(false);
-    expect(botonOtraRondaEn({ x: b.x + 1, y: b.y + b.alto }, d)).toBe(false);
-    expect(botonOtraRondaEn({ x: d.titulo.x + d.titulo.ancho / 2, y: d.titulo.y + d.titulo.alto / 2 }, d)).toBe(false);
+    expect(botonContinuarEn({ x: b.x + b.ancho / 2, y: b.y + b.alto / 2 }, d)).toBe(true);
+    expect(botonContinuarEn({ x: b.x, y: b.y }, d)).toBe(true);
+    expect(botonContinuarEn({ x: b.x - 1, y: b.y + 1 }, d)).toBe(false);
+    expect(botonContinuarEn({ x: b.x + b.ancho, y: b.y + 1 }, d)).toBe(false);
+    expect(botonContinuarEn({ x: b.x + 1, y: b.y - 1 }, d)).toBe(false);
+    expect(botonContinuarEn({ x: b.x + 1, y: b.y + b.alto }, d)).toBe(false);
+    expect(botonContinuarEn({ x: d.titulo.x + d.titulo.ancho / 2, y: d.titulo.y + d.titulo.alto / 2 }, d)).toBe(false);
   });
 
   it('con una ventana asimétrica distingue x de y', () => {
     const d = disponerFinDeRonda({ ancho: 2400, alto: 700 });
     const b = d.boton;
     const centro = { x: b.x + b.ancho / 2, y: b.y + b.alto / 2 };
-    expect(botonOtraRondaEn(centro, d)).toBe(true);
-    expect(botonOtraRondaEn({ x: centro.y, y: centro.x }, d)).toBe(false);
+    expect(botonContinuarEn(centro, d)).toBe(true);
+    expect(botonContinuarEn({ x: centro.y, y: centro.x }, d)).toBe(false);
   });
 });

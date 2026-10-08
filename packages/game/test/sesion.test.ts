@@ -6,7 +6,7 @@ import { resumenSesion } from '../src/sesion.ts';
 /** Registro mínimo con un resultado y `pidioOtra`. */
 function registro(resultado: 'ganada' | 'perdida', pidioOtra = false, indice = 1): RegistroRonda {
   return {
-    version: 1,
+    version: 2,
     sesion: 's',
     jugador: null,
     indice,
@@ -23,6 +23,9 @@ function registro(resultado: 'ganada' | 'perdida', pidioOtra = false, indice = 1
     duracionMs: 0,
     pidioOtra,
     fecha: '',
+    partida: null,
+    rondaPartida: null,
+    modo: 'practica',
   };
 }
 
@@ -42,6 +45,8 @@ describe('resumenSesion', () => {
       rachaActual: 3,
       mejorRacha: 3,
       pidioOtra: 0,
+      partidas: 0,
+      mejorRonda: 0,
     });
   });
 
@@ -51,7 +56,7 @@ describe('resumenSesion', () => {
   });
 
   it('P: racha 0', () => {
-    expect(resumenSesion(secuencia('P'))).toEqual({ rondas: 1, ganadas: 0, perdidas: 1, rachaActual: 0, mejorRacha: 0, pidioOtra: 0 });
+    expect(resumenSesion(secuencia('P'))).toEqual({ rondas: 1, ganadas: 0, perdidas: 1, rachaActual: 0, mejorRacha: 0, pidioOtra: 0, partidas: 0, mejorRonda: 0 });
   });
 
   it('G G P: la racha actual es 0 porque la última se perdió', () => {
@@ -60,7 +65,7 @@ describe('resumenSesion', () => {
   });
 
   it('vacío: todo a cero', () => {
-    expect(resumenSesion([])).toEqual({ rondas: 0, ganadas: 0, perdidas: 0, rachaActual: 0, mejorRacha: 0, pidioOtra: 0 });
+    expect(resumenSesion([])).toEqual({ rondas: 0, ganadas: 0, perdidas: 0, rachaActual: 0, mejorRacha: 0, pidioOtra: 0, partidas: 0, mejorRonda: 0 });
   });
 
   it('propiedad: ganadas + perdidas = rondas, mejor racha ≥ racha actual, y pidioOtra cuenta los marcados', () => {
@@ -78,5 +83,35 @@ describe('resumenSesion', () => {
         expect(r.rachaActual).toBe(esperada);
       }),
     );
+  });
+});
+
+describe('resumenSesion con partidas', () => {
+  const enPartida = (partida: number, ronda: number, resultado: 'ganada' | 'perdida'): RegistroRonda => ({
+    ...registro(resultado),
+    partida,
+    rondaPartida: ronda,
+    modo: 'partida',
+  });
+
+  it('cuenta las partidas distintas y la mejor ronda alcanzada; las rondas de práctica no cuentan', () => {
+    const registros = [
+      enPartida(1, 1, 'ganada'),
+      enPartida(1, 2, 'perdida'),
+      registro('ganada'),
+      enPartida(2, 1, 'ganada'),
+      enPartida(2, 2, 'ganada'),
+      enPartida(2, 3, 'ganada'),
+      enPartida(2, 4, 'perdida'),
+      enPartida(3, 1, 'perdida'),
+    ];
+    const r = resumenSesion(registros);
+    expect(r.partidas).toBe(3);
+    expect(r.mejorRonda).toBe(4);
+    expect(r.rondas).toBe(8);
+  });
+
+  it('una partida empezada con ?ronda= cuenta su ronda alcanzada', () => {
+    expect(resumenSesion([enPartida(1, 6, 'perdida')])).toMatchObject({ partidas: 1, mejorRonda: 6 });
   });
 });

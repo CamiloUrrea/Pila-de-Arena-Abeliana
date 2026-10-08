@@ -17,7 +17,7 @@ import type { ErrorControlador, EstadoInterfaz, PasoInterfaz } from './controlad
 import {
   botonConfirmarEn,
   botonDeshacerEn,
-  botonOtraRondaEn,
+  botonContinuarEn,
   celdaEn,
   disponer,
   disponerFichasTiradas,
@@ -37,7 +37,7 @@ import type {
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
 import type { AccionTecla } from './entrada.ts';
-import { faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
+import { accionContinuar, faseDeFlujo, interpretarAceptar, interpretarEspacio, permitida } from './flujo.ts';
 import type { AccionFlujo, FaseFlujo } from './flujo.ts';
 import {
   colorMedidor,
@@ -56,29 +56,37 @@ import type { Reproductor } from './reproductor.ts';
 import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo } from './ritmo.ts';
 import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
-import type { TextosFinDeRonda } from './textos.ts';
+import type { EstadoPartida, ResumenPartida } from './partida.ts';
+import type { ContextoFin, TextosFinDeRonda } from './textos.ts';
 import { TEXTOS, describirError, describirFinDeRonda, describirGrano, formatearPuntos, lineasMazo } from './textos.ts';
 import { PATRONES_GRANOS, describirCeldas } from './vista.ts';
 import type { CeldaDescrita } from './vista.ts';
 
-/** Una ronda para mostrar: su estado de interfaz inicial, su semilla y su número en la sesión (desde 1). */
-export type Ronda = { readonly ui: EstadoInterfaz; readonly semilla: number; readonly numero: number };
+/**
+ * Una ronda para mostrar: su estado de interfaz inicial y la partida en la que se juega (`null` en modo práctica).
+ * La ronda puede tener otro lado que la anterior: el tablero se redibuja con el suyo.
+ */
+export type Ronda = { readonly ui: EstadoInterfaz; readonly partida: EstadoPartida | null };
 
-/** Lo que la escena muestra de la sesión: lo da quien lleva el registro. */
+/** Lo que la escena muestra de la sesión y de la partida: lo da quien lleva el registro. */
 export type InfoSesion = {
-  readonly jugador: string | null;
-  /** Rondas ganadas en la sesión, para la banda superior. */
-  readonly ganadas: number;
-  /** Línea de estadísticas para el fin de ronda («Sesión: 2 de 3 ganadas · …»). */
+  /** Texto de la izquierda de la banda superior («Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8»). */
+  readonly banda: string;
+  /** Línea de estadísticas de la sesión para el fin («Sesión: 2 partidas · mejor ronda 5 de 8»). */
   readonly linea: string;
+  /** Resumen de la partida en curso, para su fin; `null` en modo práctica. */
+  readonly resumen: ResumenPartida | null;
 };
+
+/** Lo que puede pedir el jugador al terminar una ronda. */
+export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida';
 
 export type Escena = {
   /** Empieza a mostrar una ronda: borra cualquier cascada o mensaje pendiente y pone el medidor sin animación. */
   readonly mostrarRonda: (ronda: Ronda) => void;
   /** Muestra un mensaje en la línea de información hasta la siguiente acción; `error` lo pinta como error. */
   readonly mostrarMensaje: (texto: string, error?: boolean) => void;
-  /** Actualiza lo que se muestra de la sesión (jugador, ganadas y estadísticas del fin de ronda). */
+  /** Actualiza lo que se muestra de la sesión y de la partida (banda superior, estadísticas y resumen del fin). */
   readonly fijarSesion: (info: InfoSesion) => void;
 };
 
@@ -94,8 +102,11 @@ export type OpcionesEscena = {
    * `prefers-reduced-motion`). Por defecto, no.
    */
   readonly temblor?: boolean;
-  /** Se llama cuando el jugador pide otra ronda en la fase de fin; quien crea la escena crea la ronda. */
-  readonly alPedirOtraRonda: () => void;
+  /**
+   * Se llama cuando el jugador pulsa continuar en un fin (otra ronda en práctica, siguiente ronda o nueva partida);
+   * quien crea la escena crea la ronda y la muestra con `mostrarRonda`.
+   */
+  readonly alContinuar: (continuacion: Continuacion) => void;
   /** Se llama con los eventos de cada `Confirmar` aceptado. */
   readonly alConfirmar?: (eventos: readonly Evento[]) => void;
   /** Se llama con cada Deshacer aceptado, también el de una ficha. */
@@ -105,6 +116,9 @@ export type OpcionesEscena = {
   /** Se llama al pedir copiar el registro (tecla C). */
   readonly alCopiar?: () => void;
 };
+
+/** Resumen de una partida sin registros, por si el fin se dibuja antes de que llegue el de verdad. */
+const RESUMEN_VACIO: ResumenPartida = { rondasSuperadas: 0, rondaAlcanzada: 0, puntosAcumulados: 0, avalanchaMax: 0 };
 
 /** Cascada en curso: el reproductor y el estado de interfaz que se muestra al terminar. */
 type Animacion = { readonly rep: Reproductor; readonly final: EstadoInterfaz };
@@ -156,7 +170,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   let mensaje: string | null = null;
   /** Si el mensaje es un error (rojo claro) o un aviso (color normal). */
   let mensajeEsError = true;
-  let sesion: InfoSesion = { jugador: null, ganadas: 0, linea: '' };
+  let sesion: InfoSesion = { banda: '', linea: '', resumen: null };
+  /** Partida en la que se juega la ronda mostrada; `null` en modo práctica. */
+  let partida: EstadoPartida | null = null;
   /** Si ya se avisó del fin de la ronda en curso. */
   let finAvisado = false;
   /** Cascada que se está reproduciendo; mientras exista, la interacción está bloqueada. */
@@ -165,9 +181,6 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Si el jugador mantiene Espacio durante la cascada: el reloj va `CASCADA.factorAcelerar` veces más rápido. */
   let acelerando = false;
   const temblor = opciones.temblor ?? false;
-  /** Semilla y número de la ronda en curso, para la banda superior (el estado no guarda la semilla). */
-  let semilla = 0;
-  let numeroRonda = 1;
   let fin: DisposicionFinDeRonda | undefined;
   /** Puntos que muestra el relleno del medidor, suavizados hacia `puntosMostrados`. */
   let medidor = 0;
@@ -181,7 +194,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   /** La fase del flujo: la única fuente de verdad de qué entrada se acepta. */
   const fase = (): FaseFlujo | undefined =>
-    ui === undefined ? undefined : faseDeFlujo({ animando: animacion !== null, estado: ui.estado });
+    ui === undefined ? undefined : faseDeFlujo({ animando: animacion !== null, estado: ui.estado, partida });
 
   /** Puntos que debe mostrar el medidor: durante una cascada suben al terminar cada oleada. */
   const objetivoMedidor = (): number => {
@@ -210,7 +223,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       cuadro !== null && acelerando
         ? TEXTOS.ritmoAcelerado(formatearRitmo(ritmo), formatearRitmo(CASCADA.factorAcelerar))
         : TEXTOS.ritmo(formatearRitmo(ritmo));
-    bandaSuperior.actualizar(indicadores, TEXTOS.informacion(numeroRonda, sesion.ganadas, semilla, ui.estado.config.lado, sesion.jugador), textoRitmo, cuadro, info, medidor);
+    bandaSuperior.actualizar(indicadores, sesion.banda, textoRitmo, cuadro, info, medidor);
     // El temblor mueve el tablero y los puntos flotantes juntos; sin cascada o sin temblor, quedan en su sitio.
     const paso = tablero.celda + tablero.hueco;
     const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
@@ -268,8 +281,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
         deshacer: estado.ordenColocacion.length > 0,
       }),
     );
-    const resultado = describirFinDeRonda(estado);
-    if (resultado !== null) capaFin.addChild(dibujarFinDeRonda(fin, resultado, sesion.linea, estado.fase === 'ganada'));
+    const contexto: ContextoFin =
+      partida === null
+        ? { modo: 'practica', sesion: sesion.linea }
+        : { modo: 'partida', partida, resumen: sesion.resumen ?? RESUMEN_VACIO, sesion: sesion.linea };
+    const resultado = describirFinDeRonda(estado, contexto);
+    if (resultado !== null) capaFin.addChild(dibujarFinDeRonda(fin, resultado));
     dibujarCuadroActual();
   };
 
@@ -371,7 +388,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (ui === undefined || f === undefined) return null;
     // Mientras se anima, cualquier clic o toque salta al final.
     if (f === 'animando') return ['saltar', saltarAnimacion];
-    if (f === 'fin') return fin !== undefined && botonOtraRondaEn(p, fin) ? ['otraRonda', opciones.alPedirOtraRonda] : null;
+    const continuar = accionContinuar(f);
+    if (continuar !== null) return fin !== undefined && botonContinuarEn(p, fin) ? aceptarComo(continuar) : null;
     const celda = tablero === undefined ? null : celdaEn(p, tablero);
     if (celda !== null) return ['colocar', (u) => ejecutar(colocar(u, celda.x, celda.y))];
     const ficha = mano === undefined ? null : fichaEn(p, mano);
@@ -429,7 +447,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Lo que hace cada significado de Intro o Espacio. */
   const aceptarComo = (significado: AccionFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] => {
     if (significado === 'saltar') return ['saltar', saltarAnimacion];
-    if (significado === 'otraRonda') return ['otraRonda', opciones.alPedirOtraRonda];
+    if (significado === 'otraRonda' || significado === 'siguienteRonda' || significado === 'nuevaPartida') {
+      return [significado, () => opciones.alContinuar(significado)];
+    }
     if (significado === 'acelerar') {
       return [
         'acelerar',
@@ -458,8 +478,10 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
             dibujarCuadroActual();
           },
         ];
-      case 'otraRonda':
-        return ['otraRonda', opciones.alPedirOtraRonda];
+      case 'continuar': {
+        const continuar = accionContinuar(f);
+        return continuar === null ? null : aceptarComo(continuar);
+      }
       case 'copiar':
         return ['copiar', () => opciones.alCopiar?.()];
       case 'aceptar':
@@ -492,8 +514,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   return {
     mostrarRonda: (ronda) => {
       ui = ronda.ui;
-      semilla = ronda.semilla;
-      numeroRonda = ronda.numero;
+      partida = ronda.partida;
       animacion = null;
       mensaje = null;
       celdaRaton = null;
@@ -939,17 +960,18 @@ function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesM
 }
 
 /**
- * Fin de ronda: un velo sobre el tablero con el título (en el color de ganada o de perdida), las líneas del resultado
- * y el botón primario «Otra ronda».
+ * Fin de ronda o de partida: un velo sobre el tablero con el título (en el color de ganada si es un éxito y en el de
+ * perdida si no), las cuatro líneas (la primera en negrita, la última con el texto secundario si es la de la sesión),
+ * el botón primario de continuar y la pista de copiar.
  */
-function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, lineaSesion: string, ganada: boolean): Container {
+function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda): Container {
   const { tipografia, finDeRonda, botonPrimario } = TEMA;
   const contenedor = new Container();
   const v = d.velo;
   if (v.ancho <= 0 || v.alto <= 0) return contenedor;
   contenedor.addChild(new Graphics().rect(v.x, v.y, v.ancho, v.alto).fill({ color: finDeRonda.velo.color, alpha: finDeRonda.velo.opacidad }));
   const linea = (texto: string, r: Rect, color: number, peso: 'normal' | 'bold', fraccion: number): void => {
-    if (r.ancho <= 0 || r.alto <= 0) return;
+    if (r.ancho <= 0 || r.alto <= 0 || texto === '') return;
     const t = new Text({
       text: texto,
       style: { fontFamily: tipografia.familia, fontWeight: peso, fontSize: tamanoQueCabe(texto, r.ancho, r.alto * fraccion), fill: color },
@@ -958,11 +980,14 @@ function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, l
     t.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
     contenedor.addChild(t);
   };
-  linea(textos.titulo, d.titulo, ganada ? finDeRonda.titulo.ganada : finDeRonda.titulo.perdida, 'bold', 0.85);
-  const [puntos, tiradas, estadisticas] = d.lineas;
-  if (puntos !== undefined) linea(textos.puntos, puntos, finDeRonda.texto, 'bold', 0.8);
-  if (tiradas !== undefined) linea(textos.tiradas, tiradas, finDeRonda.texto, 'normal', 0.8);
-  if (estadisticas !== undefined && lineaSesion !== '') linea(lineaSesion, estadisticas, finDeRonda.secundario, 'normal', 0.8);
+  linea(textos.titulo, d.titulo, textos.exito ? finDeRonda.titulo.ganada : finDeRonda.titulo.perdida, 'bold', 0.85);
+  // La línea de la sesión, que empieza por «Sesión:», va con el texto secundario.
+  for (const [i, texto] of textos.lineas.entries()) {
+    const r = d.lineas[i];
+    if (r === undefined) continue;
+    const secundaria = texto.startsWith('Sesión');
+    linea(texto, r, secundaria ? finDeRonda.secundario : finDeRonda.texto, i === 0 ? 'bold' : 'normal', 0.8);
+  }
   contenedor.addChild(dibujarBoton(d.boton, textos.boton, botonPrimario.activo));
   linea(TEXTOS.pistaCopiar, d.pista, finDeRonda.secundario, 'normal', 0.85);
   return contenedor;

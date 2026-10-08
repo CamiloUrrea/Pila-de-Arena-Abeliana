@@ -2,7 +2,7 @@
 import type { Resultado } from '@pila/core';
 import type { RegistroRonda } from './registro.ts';
 
-/** Columnas del CSV, en el orden del tipo `RegistroRonda`. */
+/** Columnas del CSV, en el orden del tipo `RegistroRonda`: las de la versión 2 van al final. */
 export const COLUMNAS: readonly (keyof RegistroRonda)[] = [
   'version',
   'sesion',
@@ -21,6 +21,9 @@ export const COLUMNAS: readonly (keyof RegistroRonda)[] = [
   'duracionMs',
   'pidioOtra',
   'fecha',
+  'partida',
+  'rondaPartida',
+  'modo',
 ];
 
 /** Fin de línea del CSV (RFC 4180). */
