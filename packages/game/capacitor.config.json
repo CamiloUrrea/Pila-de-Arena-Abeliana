@@ -1,0 +1,8 @@
+{
+  "appId": "com.arenaabeliana.juego",
+  "appName": "Arena Abeliana",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0a0420"
+  }
+}

@@ -13,7 +13,7 @@ const soloInterfazDeCore = [
 ];
 
 export default defineConfig(
-  globalIgnores(['**/node_modules/', '**/dist/', '**/coverage/']),
+  globalIgnores(['**/node_modules/', '**/dist/', '**/coverage/', 'packages/game/android/']),
   tseslint.configs.recommended,
   {
     files: ['**/*.ts'],
