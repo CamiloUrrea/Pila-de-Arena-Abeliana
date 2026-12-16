@@ -2,7 +2,7 @@
 // la cascada, y traduce clics, toques y teclas a llamadas al controlador puro. No decide nada del juego.
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
-import type { Estado, Evento, Resultado, TipoGrano } from '@pila/core';
+import type { Estado, Evento, IdPoder, Resultado, TipoGrano } from '@pila/core';
 import { MODO_NORMAL, construirCascada, cotaPuntosVivos, modoGuiado } from './cascada.ts';
 import type { Cuadro, Etiqueta, Popup } from './cascada.ts';
 import {
@@ -22,6 +22,7 @@ import {
   botonContinuarEn,
   botonReanudarEn,
   botonRepetirEn,
+  botonPoderEn,
   botonRepetirFinEn,
   botonRitmoEn,
   celdaCercanaEn,
@@ -73,6 +74,7 @@ import type { Reproductor } from './reproductor.ts';
 import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo, siguienteRitmoBoton } from './ritmo.ts';
 import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
+import { ofertaPoderes } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import type { ContextoFin, Entrada, OfertaReanudar, TextosAyuda, TextosFinDeRonda, TextosReanudar } from './textos.ts';
 import {
@@ -81,6 +83,7 @@ import {
   describirError,
   describirFinDeRonda,
   describirGrano,
+  describirPoder,
   describirReanudar,
   formatearPuntos,
   lineaInformacion,
@@ -119,7 +122,7 @@ export type OpcionesEscena = {
    * Se llama cuando el jugador pulsa continuar en un fin (otra ronda en práctica, siguiente ronda o nueva partida);
    * quien crea la escena crea la ronda y la muestra con `mostrarRonda`.
    */
-  readonly alContinuar: (continuacion: Continuacion) => void;
+  readonly alContinuar: (continuacion: Continuacion, poder?: IdPoder | null) => void;
   /** Se llama con los eventos de cada `Confirmar` aceptado y el estado del núcleo tras él. */
   readonly alConfirmar?: (eventos: readonly Evento[], estado: Estado) => void;
   /** Se llama cuando la persona contesta al panel de la partida guardada (`ofrecerReanudar`). */
@@ -232,6 +235,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** La partida guardada que se ofrece retomar; mientras no sea `null`, su panel tapa todo lo demás. */
   let reanudar: OfertaReanudar | null = null;
   let fin: DisposicionFinDeRonda | undefined;
+  /** Los poderes que se ofrecen en el fin de una ronda ganada de una partida (vacío en cualquier otro caso). */
+  let oferta: readonly IdPoder[] = [];
   /** Puntos que muestra el relleno del medidor, suavizados hacia `puntosMostrados`. */
   let medidor = 0;
   /** Tiempo de reloj acumulado por el ticker, para el pulso de las celdas cargadas. */
@@ -386,8 +391,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const resultado = describirFinDeRonda(estado, contexto, entrada);
     if (resultado !== null) {
       // Con sus textos, cada línea del fin ocupa lo que necesita; los botones del dibujo son los que se pulsan.
-      fin = disponerFinDeRonda(ventana, { conRepetir: repetible, conPista: entrada === 'teclado', lineas: resultado.lineas });
-      capaFin.addChild(dibujarFinDeRonda(fin, resultado, entrada === 'teclado'));
+      // Tras ganar una ronda que no es la última, la partida ofrece poderes (la de la escena puede no estar aún en
+      // `rondaGanada`: la oferta no depende de la fase).
+      const conSiguiente = partida !== null && estado.fase === 'ganada' && partida.ronda < partida.rondas;
+      oferta = conSiguiente && partida !== null ? ofertaPoderes({ ...partida, fase: 'rondaGanada' }) : [];
+      fin = disponerFinDeRonda(ventana, { conRepetir: repetible, conPista: entrada === 'teclado', lineas: resultado.lineas, poderes: oferta.length });
+      capaFin.addChild(dibujarFinDeRonda(fin, resultado, entrada === 'teclado', oferta));
     }
     if (reanudar !== null) capaAyuda.addChild(dibujarPanelReanudar(disponerReanudar(ventana), describirReanudar(reanudar)));
     dibujarCuadroActual();
@@ -591,6 +600,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (f === 'animando') return ['saltar', saltarAnimacion];
     const continuar = accionContinuar(f);
     if (continuar !== null) {
+      if (fin !== undefined && oferta.length > 0) {
+        const i = botonPoderEn(p, fin);
+        const poder = i === null ? undefined : oferta[i];
+        return poder === undefined ? null : ['siguienteRonda', () => opciones.alContinuar('siguienteRonda', poder)];
+      }
       if (fin !== undefined && botonRepetirFinEn(p, fin)) return ['repetir', repetir];
       return fin !== undefined && botonContinuarEn(p, fin) ? aceptarComo(continuar) : null;
     }
@@ -781,7 +795,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const aceptarComo = (significado: AccionFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] => {
     if (significado === 'saltar') return ['saltar', saltarAnimacion];
     if (significado === 'otraRonda' || significado === 'siguienteRonda' || significado === 'nuevaPartida') {
-      return [significado, () => opciones.alContinuar(significado)];
+      // Con teclado, Intro elige el primer poder ofrecido.
+      return [significado, () => opciones.alContinuar(significado, significado === 'siguienteRonda' ? (oferta[0] ?? null) : null)];
     }
     if (significado === 'cerrarAyuda') return ['cerrarAyuda', cerrarAyuda];
     if (significado === 'retomar') return ['retomar', () => contestarReanudar('continuar')];
@@ -1365,6 +1380,21 @@ function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesM
   return contenedor;
 }
 
+/** Un botón de poder: el fondo primario, el nombre en negrita arriba y la descripción debajo, cada uno en su mitad. */
+function dibujarBotonPoder(r: Rect, textos: { readonly nombre: string; readonly descripcion: string }, texto: number): Container {
+  const { botonPrimario, mano: proporciones } = TEMA;
+  const contenedor = new Container();
+  if (r.ancho <= 0 || r.alto <= 0) return contenedor;
+  contenedor.addChild(new Graphics().roundRect(r.x, r.y, r.ancho, r.alto, r.alto * proporciones.radioBoton * 0.6).fill(botonPrimario.activo.fondo));
+  const mitad = r.alto / 2;
+  const margen = texto * 0.6;
+  const arriba = { x: r.x + margen, y: r.y + margen * 0.4, ancho: r.ancho - 2 * margen, alto: mitad - margen * 0.4 };
+  const abajo = { x: r.x + margen, y: r.y + mitad, ancho: r.ancho - 2 * margen, alto: mitad - margen * 0.4 };
+  contenedor.addChild(textoEn(textos.nombre, arriba, texto * 1.1, botonPrimario.activo.texto, 'bold'));
+  contenedor.addChild(textoEn(textos.descripcion, abajo, texto, botonPrimario.activo.texto));
+  return contenedor;
+}
+
 /** Panel de la partida guardada: el velo del fin, el título, sus dos líneas y los botones «Continuar» y «Nueva partida». */
 function dibujarPanelReanudar(d: DisposicionReanudar, textos: TextosReanudar): Container {
   const { finDeRonda, boton, botonPrimario } = TEMA;
@@ -1385,7 +1415,7 @@ function dibujarPanelReanudar(d: DisposicionReanudar, textos: TextosReanudar): C
  * sesión), el botón primario de continuar, el de repetir la última cascada (si la disposición lo trae) y, con
  * teclado, la pista de copiar.
  */
-function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, conPista: boolean): Container {
+function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, conPista: boolean, oferta: readonly IdPoder[] = []): Container {
   const { finDeRonda, boton, botonPrimario } = TEMA;
   const contenedor = new Container();
   if (d.velo.ancho <= 0 || d.velo.alto <= 0) return contenedor;
@@ -1399,6 +1429,10 @@ function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, c
   }
   contenedor.addChild(dibujarBoton(d.boton, textos.boton, botonPrimario.activo));
   contenedor.addChild(dibujarBoton(d.repetir, TEXTOS.botonRepetir, boton.activo));
+  for (const [i, r] of d.poderes.entries()) {
+    const id = oferta[i];
+    if (id !== undefined) contenedor.addChild(dibujarBotonPoder(r, describirPoder(id), d.texto));
+  }
   if (conPista) contenedor.addChild(textoEn(TEXTOS.pistaCopiar, d.pista, d.texto, finDeRonda.secundario));
   return contenedor;
 }

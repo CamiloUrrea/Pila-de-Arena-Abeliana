@@ -2,7 +2,7 @@
 // otra ronda de práctica), el registro local y lo que se muestra de la sesión. Es puro respecto a la plataforma: no
 // usa PixiJS ni el DOM. Habla con la escena por la interfaz mínima `EscenaJuego` y con el navegador por `EntornoJuego`
 // y el `Almacen` inyectados, así que todo el cableado se prueba en Node con dobles. `main.ts` solo lo conecta.
-import type { ErrorConfig, Estado, Evento, Resultado } from '@pila/core';
+import type { ErrorConfig, Estado, Evento, IdPoder, Resultado } from '@pila/core';
 import { guardarRegistros, leerRegistros } from './almacenamiento.ts';
 import type { Almacen } from './almacenamiento.ts';
 import type { EstadoInterfaz } from './controlador.ts';
@@ -124,7 +124,8 @@ export type Juego = {
   /** La ronda en curso terminó (tras su última cascada), con su estado final. */
   readonly alFinDeRonda: (estado: Estado) => void;
   /** El jugador pulsó continuar en un fin. */
-  readonly alContinuar: (continuacion: Continuacion) => void;
+  /** Continuar tras el fin de una ronda; al pasar a la siguiente ronda de una partida, con el poder elegido. */
+  readonly alContinuar: (continuacion: Continuacion, poder?: IdPoder | null) => void;
   readonly alCopiar: () => Promise<void>;
   /** Los registros en memoria (todos los leídos más los de esta sesión), para las pruebas y la depuración. */
   readonly registros: () => readonly RegistroRonda[];
@@ -379,13 +380,13 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
       // Continuar: la ronda siguiente de la partida, con la misma semilla de partida; u otra ronda suelta (práctica) o
       // una partida nueva, con semilla nueva y la URL actualizada. Una continuación que no corresponde a la ronda en
       // curso (por ejemplo, la siguiente ronda de una partida que no se ha ganado) no hace nada.
-      alContinuar: (continuacion) => {
+      alContinuar: (continuacion, poder = null) => {
         const { partida } = actual;
         let siguiente: Resultado<RondaJuego, ErrorConfig>;
         let semillaNueva: number | null = null;
         if (!continuacionValida(continuacion, partida)) return;
         if (continuacion === 'siguienteRonda' && partida !== null) {
-          siguiente = rondaJuegoDePartida(siguienteRonda(partida));
+          siguiente = rondaJuegoDePartida(siguienteRonda(partida, poder));
         } else {
           semillaNueva = entorno.semillaAleatoria();
           siguiente = empezarJuego(modo, semillaNueva);

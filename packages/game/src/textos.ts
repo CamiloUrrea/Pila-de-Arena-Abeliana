@@ -1,7 +1,7 @@
 // Textos de la interfaz, en español y en un solo sitio. La descripción de cada grano se genera de sus datos
 // (`DEFINICIONES_GRANOS`), de modo que un tipo nuevo tiene texto sin tocar este módulo.
-import { DEFINICIONES_GRANOS } from '@pila/core';
-import type { Config, DefinicionGrano, Estado, MotivoIlegal, TipoGrano } from '@pila/core';
+import { DEFINICIONES_GRANOS, PODERES } from '@pila/core';
+import type { Config, DefinicionGrano, DefinicionPoder, EfectoPoder, Estado, IdPoder, MotivoIlegal, TipoGrano } from '@pila/core';
 import type { ErrorAlmacen } from './almacenamiento.ts';
 import { valorGranoFuera } from './cascada.ts';
 import type { ErrorCascada } from './cascada.ts';
@@ -36,6 +36,7 @@ export const TEXTOS = {
   otraRondaTactil: 'Otra ronda',
   nuevaPartidaTactil: 'Nueva partida',
   /** «Siguiente ronda (5×5)». */
+  eligePoder: 'Elige un poder para el resto de la partida:',
   siguienteRonda: (lado: number): string => `Siguiente ronda (${describirLado(lado)})`,
   /** Banda superior en una partida: «Ana · Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8». */
   bandaPartida: (b: {
@@ -340,7 +341,7 @@ export function describirFinDeRonda(estado: Estado, contexto: ContextoFin, entra
         puntos,
         usadas,
         `Siguiente: ronda ${partida.ronda + 1} de ${partida.rondas} · ${describirLado(siguiente.lado)} · meta ${formatearPuntos(siguiente.meta)}`,
-        sesion,
+        TEXTOS.eligePoder,
       ],
       boton: TEXTOS.siguienteRonda(siguiente.lado),
     };
@@ -469,4 +470,42 @@ export function lineaInformacion(e: {
   if (e.animando) return e.narrada ? '' : TEXTOS.resolviendoConPista(e.factorAcelerar, entrada);
   if (e.mensaje !== null) return e.mensaje;
   return e.repetible && entrada === 'teclado' ? `${e.descripcion} · ${TEXTOS.pistaRepetir}` : e.descripcion;
+}
+
+/** Nombres de los poderes. Su descripción no se escribe a mano: `describirPoder` la genera de sus efectos. */
+export const NOMBRES_PODER: Readonly<Record<IdPoder, string>> = {
+  tiradaExtra: 'Tirada extra',
+  manoGrande: 'Mano grande',
+  olaDorada: 'Ola dorada',
+  polvora: 'Pólvora',
+  plomo: 'Plomo',
+};
+
+const plural = (n: number, singular: string, varios: string): string => `${n} ${n === 1 ? singular : varios}`;
+
+/** Un efecto de poder en palabras: «+1 tirada en cada ronda», «+3 granos explosivos en el mazo»… */
+export function describirEfecto(efecto: EfectoPoder): string {
+  switch (efecto.tipo) {
+    case 'sumar':
+      switch (efecto.campo) {
+        case 'tiradas':
+          return `+${plural(efecto.cantidad, 'tirada', 'tiradas')} en cada ronda`;
+        case 'tamanoMano':
+          return `+${plural(efecto.cantidad, 'grano', 'granos')} en cada mano`;
+        case 'multiplicadorPorOleada':
+          return `Cada oleada de la cadena vale +${formatearPuntos(efecto.cantidad)} más`;
+      }
+      break;
+    case 'sumarSiembraMin':
+      return `La rejilla empieza con +${plural(efecto.cantidad, 'grano', 'granos')} por celda como mínimo`;
+    case 'sumarMazo':
+      return `+${plural(efecto.cantidad, `grano ${efecto.grano}`, `granos ${efecto.grano}${efecto.grano.endsWith('l') ? 'es' : 's'}`)} en el mazo`;
+  }
+  return '';
+}
+
+/** El nombre y la descripción de un poder, generada de sus efectos (unidos con « y »). */
+export function describirPoder(id: IdPoder, catalogo: readonly DefinicionPoder[] = PODERES): { readonly nombre: string; readonly descripcion: string } {
+  const efectos = catalogo.find((p) => p.id === id)?.efectos ?? [];
+  return { nombre: NOMBRES_PODER[id], descripcion: efectos.map(describirEfecto).join(' y ') };
 }

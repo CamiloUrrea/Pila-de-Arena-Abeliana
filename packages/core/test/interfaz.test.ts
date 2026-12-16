@@ -36,6 +36,10 @@ import type {
   TiradaConfirmada,
   TiradaResuelta,
   TipoGrano,
+  CampoPoder,
+  DefinicionPoder,
+  EfectoPoder,
+  IdPoder,
 } from '../src/index.ts';
 
 /** Nombres exportados en tiempo de ejecución por `@pila/core`. */
@@ -43,7 +47,11 @@ const SUPERFICIE = [
   'CONFIG_INICIAL',
   'CURVA_PARTIDA',
   'DEFINICIONES_GRANOS',
+  'IDS_PODER',
+  'PODERES',
+  'aplicarPoderes',
   'configDeRonda',
+  'esIdPoder',
   'accionesLegales',
   'aplicar',
   'aplicarAdiciones',
@@ -79,6 +87,11 @@ export type TiposPublicos = [
   NombreFlujo,
   Resultado<unknown, unknown>,
   TipoGrano,
+  // Poderes.
+  CampoPoder,
+  DefinicionPoder,
+  EfectoPoder,
+  IdPoder,
   // Errores.
   ErrorAccion,
   ErrorConfig,

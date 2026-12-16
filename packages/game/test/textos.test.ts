@@ -193,7 +193,7 @@ describe('describirFinDeRonda', () => {
   const resumen = { rondasSuperadas: 3, rondaAlcanzada: 4, puntosAcumulados: 17_550, avalanchaMax: 23 };
   const enPartida = (ronda: number, rondaInicial = 1) => ({
     modo: 'partida' as const,
-    partida: { semilla: 1, ronda, rondas: 8, fase: 'jugando' as const },
+    partida: { semilla: 1, ronda, rondas: 8, fase: 'jugando' as const, poderes: [] },
     resumen: { ...resumen, rondaAlcanzada: ronda, rondasSuperadas: ronda - rondaInicial },
     sesion: 'Sesión: 2 partidas · mejor ronda 5 de 8',
   });
@@ -220,7 +220,7 @@ describe('describirFinDeRonda', () => {
     expect(describirFinDeRonda({ ...estado(), fase: 'ganada', puntos: 5_000, tiradasRestantes: 1 }, enPartida(3))).toEqual({
       titulo: 'RONDA 3 GANADA',
       exito: true,
-      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', 'Siguiente: ronda 4 de 8 · 6×6 · meta 23,5', 'Sesión: 2 partidas · mejor ronda 5 de 8'],
+      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', 'Siguiente: ronda 4 de 8 · 6×6 · meta 23,5', 'Elige un poder para el resto de la partida:'],
       boton: 'Siguiente ronda (6×6)',
     });
   });

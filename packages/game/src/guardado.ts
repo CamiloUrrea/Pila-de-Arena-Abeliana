@@ -1,15 +1,13 @@
 // Guardado de la partida en curso (en el navegador, `localStorage`), para poder retomarla al volver a abrir el juego:
 // en un móvil, el sistema cierra las pestañas en segundo plano. Se guarda tras cada tirada confirmada y se borra al
 // ganar o perder la partida. Solo las partidas: el modo práctica no se guarda. Ninguna función lanza.
-import { CURVA_PARTIDA, configDeRonda, deserializar, serializar } from '@pila/core';
+import { CURVA_PARTIDA, deserializar, esIdPoder, serializar } from '@pila/core';
 import type { Config, CurvaPartida, ErrorConfig, Estado, Resultado } from '@pila/core';
 import type { Almacen } from './almacenamiento.ts';
 import { iniciarControlador } from './controlador.ts';
-import { semillaDeRonda, siguienteRonda } from './partida.ts';
+import { configDeRondaActual, semillaDeRonda } from './partida.ts';
 import type { EstadoPartida } from './partida.ts';
-import { seguimientoNuevo } from './registro.ts';
 import type { Seguimiento } from './registro.ts';
-import { rondaJuegoDePartida } from './rondas.ts';
 import type { RondaJuego } from './rondas.ts';
 
 /** Clave del guardado, con el prefijo del proyecto. */
@@ -140,7 +138,11 @@ export function leerPartida(almacen: Almacen, curva: CurvaPartida = CURVA_PARTID
   }
   if (p['rondas'] !== curva.rondas.length) return invalido('la curva de la partida cambió');
   if (p['fase'] !== 'jugando' && p['fase'] !== 'rondaGanada') return invalido('fase de partida no guardable');
-  const partida: EstadoPartida = { semilla: p['semilla'], ronda: p['ronda'], rondas: curva.rondas.length, fase: p['fase'] };
+  // Los guardados de antes de los poderes no los tienen: se leen sin ninguno.
+  const poderes = p['poderes'] ?? [];
+  if (!Array.isArray(poderes) || !poderes.every(esIdPoder) || new Set(poderes).size !== poderes.length) return invalido('poderes mal formados');
+  if (poderes.length >= p['ronda']) return invalido('más poderes que rondas ganadas');
+  const partida: EstadoPartida = { semilla: p['semilla'], ronda: p['ronda'], rondas: curva.rondas.length, fase: p['fase'], poderes };
   if (partida.ronda > partida.rondas || (partida.fase === 'rondaGanada' && partida.ronda === partida.rondas)) {
     return invalido('ronda fuera de la curva');
   }
@@ -148,7 +150,7 @@ export function leerPartida(almacen: Almacen, curva: CurvaPartida = CURVA_PARTID
   if (typeof datos['estado'] !== 'string') return invalido('falta el estado');
   const estado = deserializar(datos['estado']);
   if (!estado.ok) return invalido(`estado inválido: ${estado.error.tipo}`);
-  const config = configDeRonda(partida.ronda, curva);
+  const config = configDeRondaActual(partida, curva);
   if (!config.ok || !mismaConfig(estado.valor.config, config.valor)) return invalido('la configuración de la ronda cambió');
   const faseEsperada = partida.fase === 'jugando' ? 'colocando' : 'ganada';
   if (estado.valor.fase !== faseEsperada) return invalido('fase del estado incoherente con la partida');
@@ -161,20 +163,13 @@ export function leerPartida(almacen: Almacen, curva: CurvaPartida = CURVA_PARTID
 /**
  * La ronda con la que se retoma una partida guardada y su seguimiento. En `jugando`, la ronda guardada tal cual (con
  * su estado de interfaz inicial: el primer grano sin colocar seleccionado) y el seguimiento guardado, con el inicio
- * desplazado para que la duración siga contando el tiempo ya jugado. En `rondaGanada`, la ronda siguiente desde el
- * principio, con un seguimiento nuevo. Nunca lanza.
+ * desplazado para que la duración siga contando el tiempo ya jugado. En `rondaGanada`, la ronda ganada con su fin a la
+ * vista, para elegir el poder (la oferta es determinista, así que es la misma), y el seguimiento guardado. Nunca lanza.
  */
 export function retomarPartida(
   g: PartidaGuardada,
   ahoraMs: number,
 ): Resultado<{ readonly ronda: RondaJuego; readonly seguimiento: Seguimiento }, ErrorConfig> {
-  if (g.partida.fase === 'rondaGanada') {
-    const ronda = rondaJuegoDePartida(siguienteRonda(g.partida));
-    if (!ronda.ok) return ronda;
-    const { semilla } = ronda.valor;
-    const lado = ronda.valor.ui.estado.config.lado;
-    return { ok: true, valor: { ronda: ronda.valor, seguimiento: seguimientoNuevo({ semilla, lado, inicioMs: ahoraMs }) } };
-  }
   const { jugadoMs, ...recuentos } = g.seguimiento;
   return {
     ok: true,

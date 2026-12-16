@@ -15,6 +15,7 @@ pnpm --filter @pila/sim simular -- --bot ciclico --rondas 20000
 | `--semilla <s>` | no | `1` | Semilla inicial, entero de 0 a 4294967295. |
 | `--desde <i>` | no | `0` | Índice global de la primera ronda del lote. |
 | `--salida <ruta>` | no | `resultados/<bot>-<semilla>-<desde>-<rondas>.jsonl` | Archivo de salida, relativo al directorio de trabajo. Se sobrescribe. Con `pnpm --filter` el directorio es `packages/sim`. |
+| `--poderes <a,b>` | no | — | Aplica esos poderes (`IDS_PODER` de `@pila/core`) sobre la configuración de la ronda, como en la partida, antes de `--config` y `--set`. Un poder desconocido es un error de uso. |
 | `--ronda <n>` | no | — | Parte de la configuración de la ronda `n` de la curva de la partida (`configDeRonda(n)` de `@pila/core`), en vez de `CONFIG_INICIAL`. Entero de 1 al número de rondas de la curva (8); fuera de rango es un error de uso. `--config` y `--set` se aplican después, sobre ella. |
 | `--config <archivo.json>` | no | — | Anulaciones parciales de la configuración. Se fusionan en profundidad en `siembra` y `mazo` (por ejemplo `{"siembra":{"max":3}}` cambia solo el máximo). |
 | `--set campo=valor` | no | — | Repetible. Cambia un campo numérico de primer nivel: `lado`, `umbral`, `tiradas`, `tamanoMano`, `meta`, `multiplicadorPorOleada` o `topeOleadas`. Se aplica después de `--config`. |
@@ -278,3 +279,40 @@ pnpm --filter @pila/sim informe -- resultados/t37-r*.jsonl --estricto
 ```
 
 Con mano y tiradas fijas el objetivo de las rondas 5 a 8 se alcanza sin escalar nada más: basta con subir la meta. Lo que no se consigue es que el aleatorio siga por encima del 10 % (alarma a) ni que el cargador supere al borde en 6×6 con metas moderadas (alarma b).
+
+## Poderes
+
+Los poderes son datos del núcleo (`PODERES`, en `packages/core/src/data/poderes.ts`): cada uno cambia la configuración de la ronda (más tiradas, mano más grande, más multiplicador o más granos de un tipo en el mazo), no las reglas. El jugador elige uno de hasta tres al ganar cada ronda de la partida y lo conserva hasta el final.
+
+### Efecto de cada poder, solo
+
+Tasa de victoria con un solo poder, 20000 rondas por bot, semilla inicial 1, `simular --ronda n --poderes <id>` sobre la curva de 8 rondas (rondas 1, 3 y 5: 3×3, 5×5 y 6×6).
+
+| Ronda | Poder | Aleatorio | Avaro | Cargador | Borde |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ninguno | 50,35 % | 65,97 % | 68,83 % | 41,39 % |
+| 1 | `tiradaExtra` (+1 tirada) | 92,22 % | 96,42 % | 95,53 % | 88,32 % |
+| 1 | `manoGrande` (+1 grano por mano) | 92,94 % | 98,21 % | 95,71 % | 94,50 % |
+| 1 | `olaDorada` (+25 al multiplicador) | 76,49 % | 85,97 % | 92,11 % | 69,75 % |
+| 1 | `polvora` (+3 explosivos) | 79,58 % | 86,22 % | 88,32 % | 69,03 % |
+| 1 | `plomo` (+10 pesados) | 67,41 % | 84,83 % | 85,47 % | 71,67 % |
+| 3 | ninguno | 30,09 % | 45,37 % | 70,99 % | 39,18 % |
+| 3 | `tiradaExtra` | 70,50 % | 92,98 % | 96,92 % | 91,55 % |
+| 3 | `manoGrande` | 71,13 % | 97,16 % | 97,18 % | 97,34 % |
+| 3 | `olaDorada` | 46,59 % | 78,05 % | 88,60 % | 73,99 % |
+| 3 | `polvora` | 59,63 % | 76,35 % | 91,39 % | 70,17 % |
+| 3 | `plomo` | 38,78 % | 74,72 % | 83,36 % | 74,14 % |
+| 5 | ninguno | 12,03 % | 79,89 % | 57,66 % | 81,69 % |
+| 5 | `tiradaExtra` | 41,29 % | 99,22 % | 88,71 % | 99,69 % |
+| 5 | `manoGrande` | 42,16 % | 99,61 % | 89,64 % | 99,96 % |
+| 5 | `olaDorada` | 21,61 % | 94,44 % | 76,53 % | 95,77 % |
+| 5 | `polvora` | 35,59 % | 94,77 % | 80,40 % | 95,34 % |
+| 5 | `plomo` | 17,32 % | 93,57 % | 69,47 % | 96,44 % |
+
+Todos ayudan a todos los bots. `tiradaExtra` y `manoGrande` son los más fuertes (unos +40 pp para el aleatorio en 3×3); `olaDorada`, `polvora` y `plomo` dan algo menos y favorecen estrategias distintas (cadenas largas, explosivos, granos pesados). Se midieron y descartaron dos variantes: **arena previa** (+1 al mínimo de la siembra) era demasiado fuerte (el aleatorio pasaba del 12 % al 88 % en la ronda 5) y **plomo con +4 pesados**, demasiado débil (+4 pp para el aleatorio en la ronda 3); se dejó en +10.
+
+Para reproducir una fila, con `<bot>`, `<n>` y `<id>`:
+
+```sh
+pnpm --filter @pila/sim simular -- --bot <bot> --rondas 20000 --semilla 1 --ronda <n> --poderes <id>
+```

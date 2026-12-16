@@ -387,9 +387,17 @@ export type DisposicionFinDeRonda = {
   readonly repetir: Rect;
   /** La pista de copiar el registro, abajo (solo con teclado). */
   readonly pista: Rect;
+  /**
+   * Con poderes que elegir (al ganar una ronda de una partida), un botón alto por poder, de arriba abajo, en vez del
+   * de continuar y el de repetir (que quedan de tamaño 0). Si no, vacío.
+   */
+  readonly poderes: readonly Rect[];
   /** Tamaño de letra de las líneas; el título es 1,6 veces mayor. */
   readonly texto: number;
 };
+
+/** Alto de un botón de poder, en toques: caben su nombre y su descripción, una línea cada uno. */
+export const ALTO_BOTON_PODER = 1.7;
 
 /** El título de los paneles, en veces el texto normal. */
 export const ESCALA_TITULO = 1.6;
@@ -433,6 +441,8 @@ export type OpcionesFin = {
   readonly conPista?: boolean;
   /** Los textos de las cuatro líneas, para darle a cada una las líneas que ocupa. */
   readonly lineas?: readonly string[];
+  /** Cuántos poderes se ofrecen; con alguno, sus botones sustituyen a los de continuar y repetir. */
+  readonly poderes?: number;
 };
 
 /**
@@ -443,7 +453,8 @@ export type OpcionesFin = {
  * Los botones miden un toque de alto; si la columna no cabe, todo se reduce en proporción.
  */
 export function disponerFinDeRonda(ventana: Ventana, opciones: OpcionesFin = {}, tema: Tema = TEMA): DisposicionFinDeRonda {
-  const { conRepetir = false, conPista = true, lineas } = opciones;
+  const { conPista = true, lineas, poderes = 0 } = opciones;
+  const conRepetir = poderes === 0 && (opciones.conRepetir ?? false);
   const { medidas: m, debajo: velo } = esquema(ventana, tema);
   const columna = anchoColumna(velo, m);
   const porDefecto = lineasPorDato(columna, m, tema);
@@ -452,7 +463,12 @@ export function disponerFinDeRonda(ventana: Ventana, opciones: OpcionesFin = {},
     const n = texto === undefined ? porDefecto : texto === '' ? 0 : lineasEstimadas(texto, m.texto, columna, tema);
     return { alto: n * m.linea, ancho: columna };
   };
-  const botones = conRepetir ? piezasDosBotones(columna, m) : [{ alto: m.toque, ancho: anchoBotonPanel(columna, m) }];
+  const botones =
+    poderes > 0
+      ? Array.from({ length: poderes }, () => ({ alto: ALTO_BOTON_PODER * m.toque, ancho: columna }))
+      : conRepetir
+        ? piezasDosBotones(columna, m)
+        : [{ alto: m.toque, ancho: anchoBotonPanel(columna, m) }];
   const { rects, escala } = apilar(
     velo,
     [
@@ -470,10 +486,13 @@ export function disponerFinDeRonda(ventana: Ventana, opciones: OpcionesFin = {},
   const [titulo = VACIO, l1 = VACIO, l2 = VACIO, l3 = VACIO, l4 = VACIO] = rects;
   const filaBotones = rects.slice(5, 5 + botones.length);
   const primero = filaBotones[0] ?? VACIO;
-  const [continuar, repetir] = conRepetir ? dosBotones(filaBotones, m) : [primero, { ...primero, ancho: 0, alto: 0 }];
+  const cero = (r: Rect): Rect => ({ ...r, ancho: 0, alto: 0 });
+  const [continuar, repetir] =
+    poderes > 0 ? [cero(primero), cero(primero)] : conRepetir ? dosBotones(filaBotones, m) : [primero, cero(primero)];
   const ultimo = rects.at(-1) ?? VACIO;
   const pista = conPista ? ultimo : { ...ultimo, y: ultimo.y + ultimo.alto, alto: 0 };
-  return { velo, titulo, lineas: [l1, l2, l3, l4], boton: continuar, repetir, pista, texto: m.texto * escala };
+  const botonesPoder = poderes > 0 ? filaBotones : [];
+  return { velo, titulo, lineas: [l1, l2, l3, l4], boton: continuar, repetir, pista, poderes: botonesPoder, texto: m.texto * escala };
 }
 
 /** Panel de la partida guardada: el velo del fin, el título, dos líneas y los botones «Continuar» y «Nueva partida». */
@@ -519,6 +538,12 @@ export function botonContinuarEn(punto: Punto, fin: DisposicionFinDeRonda): bool
 /** Si `punto` cae dentro del botón de repetir del fin. */
 export function botonRepetirFinEn(punto: Punto, fin: DisposicionFinDeRonda): boolean {
   return contiene(fin.repetir, punto);
+}
+
+/** El índice del botón de poder del fin bajo `punto`, o `null`. */
+export function botonPoderEn(punto: Punto, fin: DisposicionFinDeRonda): number | null {
+  const i = fin.poderes.findIndex((r) => r.ancho > 0 && r.alto > 0 && contiene(r, punto));
+  return i === -1 ? null : i;
 }
 
 const contiene = (r: Rect, p: Punto): boolean => p.x >= r.x && p.x < r.x + r.ancho && p.y >= r.y && p.y < r.y + r.alto;

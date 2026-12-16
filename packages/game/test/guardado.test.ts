@@ -45,7 +45,7 @@ const roto: Almacen = {
 };
 
 const SEMILLA = 2026;
-const PARTIDA: EstadoPartida = { semilla: SEMILLA, ronda: 1, rondas: CURVA_PARTIDA.rondas.length, fase: 'jugando' };
+const PARTIDA: EstadoPartida = { semilla: SEMILLA, ronda: 1, rondas: CURVA_PARTIDA.rondas.length, fase: 'jugando', poderes: [] };
 
 /** Las tiradas de una ronda 1 real de la partida `SEMILLA`, jugadas al azar (la ronda 1 es `CONFIG_INICIAL`, 3×3). */
 const tiradas = jugar(3, semillaDeRonda(SEMILLA, 1), 11, 3);
@@ -113,17 +113,17 @@ describe('guardar y leer la partida', () => {
     expect(r.valor.seguimiento.excluidoMs).toBe(0);
   });
 
-  it('retomar tras ganar una ronda empieza la siguiente: su lado, su configuración y su semilla derivada', () => {
+  it('retomar tras ganar una ronda vuelve a su fin, para elegir el poder: la misma ronda, ganada, y su seguimiento', () => {
     const t = tiradas[0];
     if (t === undefined) throw new Error('falta la tirada');
     const ganada: Estado = { ...t.despues, fase: 'ganada', puntos: t.despues.config.meta };
     const g: PartidaGuardada = { ...guardadoTras(0), partida: { ...PARTIDA, fase: 'rondaGanada' }, estado: ganada };
     const r = retomarPartida(g, 7);
     if (!r.ok) throw new Error('no se retomó');
-    expect(r.valor.ronda.partida).toEqual({ ...PARTIDA, ronda: 2 });
-    expect(r.valor.ronda.ui.estado.config).toEqual(CURVA_PARTIDA.rondas[1]);
-    expect(r.valor.ronda.semilla).toBe(semillaDeRonda(SEMILLA, 2));
-    expect(r.valor.seguimiento).toEqual(seguimientoNuevo({ semilla: semillaDeRonda(SEMILLA, 2), lado: 4, inicioMs: 7 }));
+    expect(r.valor.ronda.partida).toEqual({ ...PARTIDA, fase: 'rondaGanada' });
+    expect(r.valor.ronda.ui.estado).toEqual(ganada);
+    expect(r.valor.ronda.semilla).toBe(semillaDeRonda(SEMILLA, 1));
+    expect(r.valor.seguimiento.tiradas).toBe(g.seguimiento.tiradas);
   });
 
   it('seguimientoAGuardar descuenta las repeticiones y nunca da un tiempo negativo', () => {
@@ -267,7 +267,7 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
     b.juego.alRetomar('nueva');
     expect(almacen.datos[CLAVE_PARTIDA]).toBeUndefined();
     expect(b.semillasUrl).toEqual([4242]);
-    expect(b.juego.actual().partida).toEqual({ semilla: 4242, ronda: 1, rondas: 8, fase: 'jugando' });
+    expect(b.juego.actual().partida).toEqual({ semilla: 4242, ronda: 1, rondas: 8, fase: 'jugando', poderes: [] });
     expect(b.rondas).toHaveLength(2);
   });
 
@@ -280,13 +280,13 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
     expect(juegoSobre(almacen).ofertas).toEqual([]);
   });
 
-  it('ganar una ronda que no es la última guarda la partida; al retomar se ofrece la siguiente', () => {
+  it('ganar una ronda que no es la última guarda la partida; al retomar se vuelve a su fin, para elegir el poder', () => {
     const almacen = almacenFalso();
     const a = juegoSobre(almacen);
     a.juego.alConfirmar(t.eventos, { ...t.despues, fase: 'ganada', puntos: t.despues.config.meta });
     const b = juegoSobre(almacen);
-    expect(b.ofertas).toMatchObject([{ ronda: 2, lado: 4, puntos: 0, tiradasRestantes: 5 }]);
-    expect(b.juego.actual().partida).toEqual({ semilla: SEMILLA, ronda: 2, rondas: 8, fase: 'jugando' });
+    expect(b.ofertas).toMatchObject([{ ronda: 1, lado: 3, puntos: t.despues.config.meta }]);
+    expect(b.juego.actual().partida).toEqual({ semilla: SEMILLA, ronda: 1, rondas: 8, fase: 'rondaGanada', poderes: [] });
   });
 
   it('el modo práctica no guarda nada ni ofrece nada', () => {

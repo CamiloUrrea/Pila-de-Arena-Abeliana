@@ -36,7 +36,10 @@ export function nuevaRonda({ lado, semilla }: { readonly lado: number; readonly 
  */
 export function rondaDePartida(partida: EstadoPartida): Resultado<EstadoInterfaz, ErrorConfig> {
   const config = configDeRondaActual(partida);
-  if (!config.ok) return { ok: false, error: { campo: 'ronda', motivo: `debe ser un entero de 1 a ${config.error.rondas}` } };
+  if (!config.ok) {
+    if (config.error.tipo === 'PoderesInvalidos') return { ok: false, error: { campo: `poderes.${config.error.error.campo}`, motivo: config.error.error.motivo } };
+    return { ok: false, error: { campo: 'ronda', motivo: `debe ser un entero de 1 a ${config.error.rondas}` } };
+  }
   return crearConConfig(config.valor, semillaDeRonda(partida.semilla, partida.ronda));
 }
 

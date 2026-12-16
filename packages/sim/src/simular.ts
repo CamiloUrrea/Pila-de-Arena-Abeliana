@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CONFIG_INICIAL, CURVA_PARTIDA, configDeRonda, validarConfig } from '@pila/core';
+import { CONFIG_INICIAL, CURVA_PARTIDA, IDS_PODER, aplicarPoderes, configDeRonda, esIdPoder, validarConfig } from '@pila/core';
 import type { Config, TipoGrano } from '@pila/core';
 import { BOTS } from './bots/index.ts';
 import { simularLote } from './simulacion.ts';
@@ -106,6 +106,7 @@ export function principal(argv: readonly string[], salidas: Salidas = CONSOLA): 
         config: { type: 'string' },
         set: { type: 'string', multiple: true },
         ronda: { type: 'string' },
+        poderes: { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -126,6 +127,15 @@ export function principal(argv: readonly string[], salidas: Salidas = CONSOLA): 
       const ronda = configDeRonda(entero(values.ronda, 'ronda', undefined, 1, CURVA_PARTIDA.rondas.length));
       if (!ronda.ok) throw new ErrorDeUso(`--ronda ${values.ronda}: fuera de la curva (1 a ${ronda.error.rondas})`);
       config = ronda.valor;
+    }
+    // Los poderes (`--poderes a,b`) se aplican sobre la ronda, como en la partida; `--config` y `--set`, después.
+    if (values.poderes !== undefined) {
+      const ids = values.poderes.split(',').map((t) => t.trim()).filter((t) => t !== '');
+      const desconocido = ids.find((id) => !esIdPoder(id));
+      if (desconocido !== undefined) throw new ErrorDeUso(`--poderes: poder desconocido: ${desconocido}; disponibles: ${IDS_PODER.join(', ')}`);
+      const conPoderes = aplicarPoderes(config, ids.filter(esIdPoder));
+      if (!conPoderes.ok) throw new ErrorDeUso(`--poderes ${values.poderes}: ${conPoderes.error.motivo}`);
+      config = conPoderes.valor;
     }
     if (values.config !== undefined) {
       let json: unknown;
@@ -165,5 +175,5 @@ export function principal(argv: readonly string[], salidas: Salidas = CONSOLA): 
 }
 
 // Uso: pnpm --filter @pila/sim simular -- --bot ciclico --rondas 1000 [--semilla 1] [--desde 0] [--salida f.jsonl]
-//      [--config anulaciones.json] [--set campo=valor ...]
+//      [--ronda n] [--poderes a,b] [--config anulaciones.json] [--set campo=valor ...]
 if (import.meta.main) process.exitCode = principal(process.argv.slice(2));

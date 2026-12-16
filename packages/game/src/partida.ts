@@ -1,8 +1,8 @@
 // Flujo puro de una partida: en qué ronda va, qué pasa al ganar o perder cada una y el resumen final. El número de
 // rondas, el lado y la configuración de cada ronda se leen de la curva del núcleo (`CURVA_PARTIDA`); nada aquí supone
 // 8 rondas. La partida vive en memoria: no se guarda.
-import { CURVA_PARTIDA, configDeRonda } from '@pila/core';
-import type { Config, CurvaPartida, ErrorCurva, Resultado } from '@pila/core';
+import { CURVA_PARTIDA, IDS_PODER, aplicarPoderes, barajar, configDeRonda, derivarFlujo } from '@pila/core';
+import type { Config, CurvaPartida, ErrorConfig, ErrorCurva, IdPoder, Resultado } from '@pila/core';
 import type { RegistroRonda } from './registro.ts';
 
 /**
@@ -19,7 +19,15 @@ export type EstadoPartida = {
   /** Rondas de la curva. */
   readonly rondas: number;
   readonly fase: FasePartida;
+  /** Poderes elegidos al ganar rondas, en orden; se aplican a la configuración de cada ronda siguiente. */
+  readonly poderes: readonly IdPoder[];
 };
+
+/** Cuántos poderes se ofrecen al ganar una ronda (o menos, si quedan menos sin elegir). */
+export const PODERES_OFRECIDOS = 3;
+
+/** Desplazamiento de la «ronda» con la que se deriva la semilla de las ofertas, lejos de las rondas reales. */
+const OFFSET_OFERTA = 0x4f46;
 
 /**
  * Partida nueva en la ronda `rondaInicial` (1 por defecto; `?ronda=` permite empezar más adelante). Una ronda fuera de
@@ -32,12 +40,30 @@ export function crearPartida(
 ): Resultado<EstadoPartida, ErrorCurva> {
   const config = configDeRonda(rondaInicial, curva);
   if (!config.ok) return config;
-  return { ok: true, valor: { semilla, ronda: rondaInicial, rondas: curva.rondas.length, fase: 'jugando' } };
+  return { ok: true, valor: { semilla, ronda: rondaInicial, rondas: curva.rondas.length, fase: 'jugando', poderes: [] } };
 }
 
-/** Configuración de la ronda en curso, de la curva. */
-export function configDeRondaActual(p: EstadoPartida, curva: CurvaPartida = CURVA_PARTIDA): Resultado<Config, ErrorCurva> {
-  return configDeRonda(p.ronda, curva);
+/** Error de `configDeRondaActual`: la ronda no está en la curva, o los poderes dan una configuración inválida. */
+export type ErrorConfigPartida = ErrorCurva | { readonly tipo: 'PoderesInvalidos'; readonly error: ErrorConfig };
+
+/** Configuración de la ronda en curso: la de la curva con los poderes de la partida aplicados. */
+export function configDeRondaActual(p: EstadoPartida, curva: CurvaPartida = CURVA_PARTIDA): Resultado<Config, ErrorConfigPartida> {
+  const base = configDeRonda(p.ronda, curva);
+  if (!base.ok) return base;
+  const conPoderes = aplicarPoderes(base.valor, p.poderes);
+  return conPoderes.ok ? conPoderes : { ok: false, error: { tipo: 'PoderesInvalidos', error: conPoderes.error } };
+}
+
+/**
+ * Los poderes que se ofrecen al ganar la ronda en curso: hasta `PODERES_OFRECIDOS` de los que la partida aún no
+ * tiene, barajados con un flujo derivado de la semilla de la partida y la ronda. Es determinista: la misma partida
+ * ofrece siempre lo mismo, también al retomarla. Fuera de `rondaGanada` no se ofrece nada.
+ */
+export function ofertaPoderes(p: EstadoPartida): readonly IdPoder[] {
+  if (p.fase !== 'rondaGanada') return [];
+  const libres = IDS_PODER.filter((id) => !p.poderes.includes(id));
+  const [barajados] = barajar(libres, derivarFlujo(semillaDeRonda(p.semilla, OFFSET_OFERTA + p.ronda), 'mazo'));
+  return barajados.slice(0, PODERES_OFRECIDOS);
 }
 
 /**
@@ -71,10 +97,14 @@ export function terminarRonda(p: EstadoPartida, resultado: 'ganada' | 'perdida')
   return { ...p, fase: p.ronda < p.rondas ? 'rondaGanada' : 'ganada' };
 }
 
-/** Pasa a la ronda siguiente tras ganar una. Solo desde `rondaGanada`; en otra fase no cambia nada. */
-export function siguienteRonda(p: EstadoPartida): EstadoPartida {
+/**
+ * Pasa a la ronda siguiente tras ganar una, con el poder elegido si es uno de los ofrecidos (`ofertaPoderes`); otro
+ * poder, o ninguno, se ignora. Solo desde `rondaGanada`; en otra fase no cambia nada.
+ */
+export function siguienteRonda(p: EstadoPartida, poder: IdPoder | null = null): EstadoPartida {
   if (p.fase !== 'rondaGanada') return p;
-  return { ...p, ronda: p.ronda + 1, fase: 'jugando' };
+  const valido = poder !== null && ofertaPoderes(p).includes(poder);
+  return { ...p, ronda: p.ronda + 1, fase: 'jugando', poderes: valido ? [...p.poderes, poder] : p.poderes };
 }
 
 /** Si la partida terminó, ganada o perdida. */

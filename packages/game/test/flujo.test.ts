@@ -11,7 +11,7 @@ function estadoEn(fase: Fase): Estado {
   return { ...r.valor.estado, fase };
 }
 
-const partidaEn = (ronda: number, fase: FasePartida = 'jugando'): EstadoPartida => ({ semilla: 7, ronda, rondas: 8, fase });
+const partidaEn = (ronda: number, fase: FasePartida = 'jugando'): EstadoPartida => ({ semilla: 7, ronda, rondas: 8, fase, poderes: [] });
 
 describe('faseDeFlujo', () => {
   it.each<Fase>(['colocando', 'ganada', 'perdida'])('con una cascada en curso es animando, aunque la ronda esté en %s', (fase) => {

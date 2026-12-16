@@ -37,7 +37,7 @@ function jugarResultados(p0: EstadoPartida, resultados: readonly ('ganada' | 'pe
 
 describe('crearPartida', () => {
   it('empieza en la ronda 1, jugando, con el número de rondas de la curva', () => {
-    expect(partida(7)).toEqual({ semilla: 7, ronda: 1, rondas: 8, fase: 'jugando' });
+    expect(partida(7)).toEqual({ semilla: 7, ronda: 1, rondas: 8, fase: 'jugando', poderes: [] });
   });
 
   it.each([1, 4, 8])('puede empezar en la ronda %i (?ronda=)', (n) => {
@@ -179,7 +179,7 @@ describe('las rondas de la partida', () => {
 
   it('empezarJuego: partida desde la ronda pedida, o ronda suelta de práctica con la semilla tal cual', () => {
     const enPartida = empezarJuego({ tipo: 'partida', ronda: 3 }, 99);
-    expect(enPartida.ok && enPartida.valor.partida).toEqual({ semilla: 99, ronda: 3, rondas: 8, fase: 'jugando' });
+    expect(enPartida.ok && enPartida.valor.partida).toEqual({ semilla: 99, ronda: 3, rondas: 8, fase: 'jugando', poderes: [] });
     expect(enPartida.ok && enPartida.valor.ui.estado.config.lado).toBe(5);
     const practica = empezarJuego({ tipo: 'practica', lado: 6 }, 99);
     expect(practica.ok && practica.valor.partida).toBeNull();
