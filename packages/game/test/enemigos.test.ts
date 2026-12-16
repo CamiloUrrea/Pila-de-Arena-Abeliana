@@ -7,6 +7,7 @@ import { describirEnemigos, describirMarcha, resumenHorda } from '../src/enemigo
 import { describirIndicadores } from '../src/indicadores.ts';
 import { CURVA_PARTIDA } from '../src/partida.ts';
 import { describirAyuda } from '../src/textos.ts';
+import { preverDano } from '../src/previsualizacion.ts';
 import type { Cuadro } from '../src/cascada.ts';
 
 function ronda1(semilla = 5): Estado {
@@ -110,5 +111,36 @@ describe('marcha de los bichos', () => {
     const [escapa] = describirMarcha(e, sinElla, conEscape, 0.5);
     expect(escapa).toMatchObject({ id: primero.id, escapando: true, opacidad: 0.5 });
     expect(escapa?.y).toBeGreaterThan(primero.y);
+  });
+});
+
+describe('vista previa del daño', () => {
+  it('sin granos colocados no prevé nada; con la mano sobre un bicho, prevé su golpe con las reglas reales', () => {
+    const e = ronda1(5);
+    expect(preverDano(e, null, null).size).toBe(0);
+    const [bicho] = e.avalancha?.enemigos ?? [];
+    if (bicho === undefined) throw new Error('sin bichos');
+    // Todos los granos de la mano sobre el bicho: su celda (vacía al llegar) recibe al menos 5 y se derrumba.
+    let conMano = e;
+    for (let i = 0; i < e.mano.length; i++) {
+      const p = aplicar(conMano, { tipo: 'Colocar', indiceMano: i, x: bicho.x, y: bicho.y });
+      if (!p.ok) throw new Error('colocar');
+      conMano = p.valor.estado;
+    }
+    const previsto = preverDano(conMano, null, null).get(bicho.id);
+    const real = aplicar(conMano, { tipo: 'Confirmar' });
+    if (!real.ok) throw new Error('confirmar');
+    const golpe = real.valor.eventos.find((v) => v.tipo === 'EnemigoDanado' && v.id === bicho.id);
+    expect(golpe).toBeDefined();
+    expect(previsto).toEqual({ dano: golpe?.tipo === 'EnemigoDanado' ? golpe.dano : -1, cae: golpe?.tipo === 'EnemigoDanado' && golpe.vida <= 0 });
+    const [descrito] = describirEnemigos(conMano, null, preverDano(conMano, null, null)).filter((d) => d.id === bicho.id);
+    expect(descrito?.danoPrevisto).toBeGreaterThan(0);
+  });
+
+  it('cuenta la candidata (el grano seleccionado bajo el dedo) sin modificar el estado', () => {
+    const e = ronda1(5);
+    const antes = JSON.stringify(e);
+    preverDano(e, 0, { x: 0, y: 0 });
+    expect(JSON.stringify(e)).toBe(antes);
   });
 });

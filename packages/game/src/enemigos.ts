@@ -23,13 +23,20 @@ export type EnemigoDescrito = {
   readonly opacidad: number;
   /** Si está escapando por abajo (se dibuja en el color de peligro). */
   readonly escapando: boolean;
+  /** Vista previa mientras se coloca: la vida que perdería con la mano colocada (0 si ninguna) y si caería. */
+  readonly danoPrevisto: number;
+  readonly caeriaPrevisto: boolean;
 };
 
 /**
  * Los enemigos de `estado` (ninguno fuera del modo Avalancha), con la vida y los golpes del cuadro de la cascada en
  * curso, si lo hay.
  */
-export function describirEnemigos(estado: Estado, cuadro: Cuadro | null = null): EnemigoDescrito[] {
+export function describirEnemigos(
+  estado: Estado,
+  cuadro: Cuadro | null = null,
+  prevision: ReadonlyMap<number, { readonly dano: number; readonly cae: boolean }> = new Map(),
+): EnemigoDescrito[] {
   const a = estado.avalancha;
   if (a === undefined) return [];
   const lado = estado.config.lado;
@@ -52,6 +59,8 @@ export function describirEnemigos(estado: Estado, cuadro: Cuadro | null = null):
       peligro: e.espera === 0 && e.y + def.filas >= lado,
       opacidad: 1,
       escapando: false,
+      danoPrevisto: Math.min(vida, prevision.get(e.id)?.dano ?? 0),
+      caeriaPrevisto: prevision.get(e.id)?.cae ?? false,
     };
   });
 }

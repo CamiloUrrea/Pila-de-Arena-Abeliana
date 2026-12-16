@@ -74,7 +74,8 @@ import { describirEnemigos, describirMarcha } from './enemigos.ts';
 import { partitura, senalesEntre } from './partitura.ts';
 import type { Senal } from './partitura.ts';
 import type { EnemigoDescrito } from './enemigos.ts';
-import { calcularPrevistasConCandidata } from './previsualizacion.ts';
+import { calcularPrevistasConCandidata, preverDano } from './previsualizacion.ts';
+import type { DanoPrevisto } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
 import type { Reproductor } from './reproductor.ts';
 import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo, siguienteRitmoBoton } from './ritmo.ts';
@@ -295,6 +296,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     return puntosMostrados(ui.estado.puntos, cuadro, ui.estado.puntos);
   };
 
+  /** Vista previa del daño, recalculada solo cuando cambian las colocaciones o la candidata. */
+  let prevision: { readonly clave: string; readonly dano: ReadonlyMap<number, DanoPrevisto> } | null = null;
+  const danoPrevisto = (u: EstadoInterfaz): ReadonlyMap<number, DanoPrevisto> => {
+    const candidata = fase() === 'jugando' ? celdaRaton : null;
+    const clave = JSON.stringify([u.estado.mano, u.seleccionado, candidata, u.estado.tiradasRestantes]);
+    if (prevision?.clave !== clave) prevision = { clave, dano: preverDano(u.estado, u.seleccionado, candidata) };
+    return prevision.dano;
+  };
+
   /** Dibuja los enemigos del modo Avalancha del estado a la vista, con la cascada en curso; se mueven con el tablero. */
   const dibujarEnemigosActuales = (): void => {
     vaciar(capaEnemigos);
@@ -302,7 +312,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
     const marcha = animacion === null || animacion.repeticion ? null : animacion.rep.cascada.marcha;
     // Durante la marcha (no en las repeticiones), los bichos van de su celda de antes a la del estado nuevo.
-    let lista = describirEnemigos(ui.estado, cuadro);
+    let lista = describirEnemigos(ui.estado, cuadro, animacion === null ? danoPrevisto(ui) : new Map());
     if (animacion !== null && marcha !== null && cuadro !== null) {
       if (cuadro.marcha !== null) lista = describirMarcha(ui.estado, animacion.final.estado, marcha, cuadro.marcha);
       else if (cuadro.tMs >= marcha.inicio + marcha.duracion) lista = describirEnemigos(animacion.final.estado);
@@ -1366,9 +1376,21 @@ function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], r
     const n = e.vidaMaxima;
     const paso = Math.min(r * 0.42, (1.6 * r) / Math.max(1, n));
     const radioVida = Math.max(1.5, paso * 0.36);
+    // Las vidas que perdería con la mano colocada laten en blanco.
+    const latido = intensidadPulso(reloj, 600);
     for (let i = 0; i < n; i++) {
       const vx = cx + (i - (n - 1) / 2) * paso;
-      g.circle(vx, cy + r * 0.45, radioVida).fill(i < e.vida ? estilo.vida.llena : estilo.vida.vacia);
+      const perderia = i < e.vida && i >= e.vida - e.danoPrevisto;
+      const color = i < e.vida ? estilo.vida.llena : estilo.vida.vacia;
+      g.circle(vx, cy + r * 0.45, radioVida).fill(perderia ? { color: estilo.golpe, alpha: 0.4 + 0.6 * latido } : color);
+    }
+    if (e.danoPrevisto > 0) {
+      // Aviso del golpe previsto: una mira amarilla, roja si caería.
+      const color = e.caeriaPrevisto ? estilo.peligro : TEMA.bandaSuperior.etiqueta.resaltado;
+      g.circle(cx, cy, r * 1.12).stroke({ width: Math.max(2, r * 0.12), color, alpha: 0.6 + 0.4 * latido });
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        g.moveTo(cx + dx * r * 0.95, cy + dy * r * 0.95).lineTo(cx + dx * r * 1.3, cy + dy * r * 1.3).stroke({ width: Math.max(2, r * 0.12), color });
+      }
     }
     if (e.golpe > 0) {
       if (e.tipo === 'caparazon') g.roundRect(cx - r, cy - r, 2 * r, 2 * r, r * 0.45);
