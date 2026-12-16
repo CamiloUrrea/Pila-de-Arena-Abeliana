@@ -16,6 +16,8 @@ export type ResolucionTirada = {
   readonly granosFuera: number;
   /** Centésimas ganadas en esta tirada, con el multiplicador de cadena ya aplicado por oleada. */
   readonly puntosGanados: number;
+  /** Veces que se derrumbó cada celda en la tirada. */
+  readonly derrumbesPorCelda: Celdas;
   readonly eventos: readonly Evento[];
 };
 
@@ -59,6 +61,7 @@ export function resolverTirada(estado: Estado): Resultado<ResolucionTirada, Erro
       derrumbes: r.derrumbes,
       granosFuera: r.granosFuera,
       puntosGanados: r.puntos,
+      derrumbesPorCelda: r.derrumbesPorCelda,
       eventos: [
         { tipo: 'TiradaConfirmada', numero },
         ...adiciones.eventos,

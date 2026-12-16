@@ -1,5 +1,6 @@
 import type { Evento } from './eventos.ts';
 import { robarMano } from './mazo.ts';
+import { hordaVencida, pasoAvalancha } from './avalancha.ts';
 import type { ErrorResolucion } from './oleadas.ts';
 import { dentro } from './rejilla.ts';
 import { crearRonda } from './ronda.ts';
@@ -114,6 +115,21 @@ function confirmar(estado: Estado): Resultado<Paso, ErrorAccion> {
     ordenColocacion: [],
   };
 
+  const { horda } = estado.config;
+  if (horda !== undefined && estado.avalancha !== undefined) {
+    const paso = pasoAvalancha(horda, estado.avalancha, r.celdas, r.derrumbesPorCelda);
+    const tras: Estado = { ...resuelto, celdas: paso.celdas, avalancha: paso.avalancha };
+    const eventos = [...r.eventos, ...paso.eventos];
+    // Modo Avalancha: gana al acabar con la horda; pierde sin vidas o, por si acaso, sin tiradas.
+    if (paso.avalancha.vidas > 0 && hordaVencida(horda, paso.avalancha)) {
+      return { ok: true, valor: { estado: { ...tras, fase: 'ganada' }, eventos: [...eventos, { tipo: 'RondaGanada', puntos: tras.puntos }] } };
+    }
+    if (paso.avalancha.vidas === 0 || tras.tiradasRestantes === 0) {
+      return { ok: true, valor: { estado: { ...tras, fase: 'perdida' }, eventos: [...eventos, { tipo: 'RondaPerdida', puntos: tras.puntos }] } };
+    }
+    return robarYSeguir(tras, eventos);
+  }
+
   // Paso 5, con prioridad: la victoria gana a la derrota aunque no queden tiradas.
   if (resuelto.puntos >= resuelto.config.meta) {
     return {
@@ -133,6 +149,11 @@ function confirmar(estado: Estado): Resultado<Paso, ErrorAccion> {
       },
     };
   }
+  return robarYSeguir(resuelto, r.eventos);
+}
+
+/** Roba la mano siguiente y sigue en `colocando`. */
+function robarYSeguir(resuelto: Estado, eventos: readonly Evento[]): Resultado<Paso, ErrorAccion> {
   const robo = robarMano(resuelto.mazo, resuelto.usados, resuelto.config.tamanoMano, resuelto.rng.mazo);
   return {
     ok: true,
@@ -144,7 +165,7 @@ function confirmar(estado: Estado): Resultado<Paso, ErrorAccion> {
         usados: robo.usados,
         rng: { ...resuelto.rng, mazo: robo.flujo },
       },
-      eventos: [...r.eventos, robo.evento],
+      eventos: [...eventos, robo.evento],
     },
   };
 }

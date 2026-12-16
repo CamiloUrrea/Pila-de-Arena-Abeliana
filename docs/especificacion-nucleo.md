@@ -194,6 +194,30 @@ antes     después
 
 Sin oleadas. Los dos vecinos que quedarían fuera de la rejilla no reciben nada y no dan puntos.
 
+## Modo Avalancha (2026-12, rediseño para móvil)
+
+Pedido por el usuario tras probar la partida corta: apilar todo en una celda ganaba siempre, porque los puntos
+salían de cualquier grano que dejara el tablero. En el modo Avalancha el lugar importa y hay amenaza. La ronda
+clásica sigue igual cuando la configuración no trae `horda`.
+
+- **Datos.** `config.horda = { vidas, llegadas }`: `llegadas[0]` entra al crear la ronda y `llegadas[t]` tras resolver
+  la tirada `t`. Los enemigos son datos (`ENEMIGOS` en `data/enemigos.ts`): escarabajo (2 de vida, baja 1 fila cada
+  tirada), caparazón (5, 1 fila cada 2 tiradas) y avispa (1, 2 filas cada tirada). El estado añade `avalancha`
+  (vidas, turno, enemigos, pendientes, contadores y el flujo de azar `horda`).
+- **Tras cada tirada** (después de los pasos 1 a 4 de la resolución, con la rejilla ya estable):
+  1. Daño: cada enemigo pierde una vida por cada derrumbe de su celda en la tirada; con 0 o menos, cae.
+  2. Avance: de abajo arriba y de izquierda a derecha, cada enemigo al que le toca baja sus filas sin atravesar a otro
+     y **aplana** su celda nueva (la deja en 0 granos). El que sale por abajo quita una vida al jugador.
+  3. Llegadas: los pendientes y los de `llegadas[turno]` entran por la fila de arriba en columnas libres elegidas con
+     el flujo `horda`, y aplanan su celda; los que no caben esperan.
+- **Fin.** Se gana al acabar con la horda (ya llegó toda, no espera nadie y no queda ningún enemigo). Se pierde sin
+  vidas o, como salvaguarda, sin tiradas (`validarConfig` exige tiradas de sobra). `meta` no decide nada; los puntos
+  son marcador.
+- **Eventos nuevos**, entre `TiradaResuelta` y el fin o la mano siguiente: `EnemigoDanado`, `EnemigoDerrotado`,
+  `EnemigoAvanza`, `EnemigoEscapa` y `EnemigoLlega` (este también al crear la ronda, antes de `ManoRobada`).
+- **Por qué funciona** (prototipo del simulador, 100 partidas): con aplanado, el bot que apila en una celda y el que
+  juega al azar pierden siempre; un bot que apunta a los enemigos gana. Sin aplanado, apilar volvía a ganar.
+
 ## Decisiones confirmadas
 
 Decisiones revisadas y aprobadas al cerrar T0.1, con la alternativa descartada en cada una. Dos se añadieron al revisar la v0.1, una en cada cierre de T1.1, T1.2, T1.3 y T1.5, otra al preparar T1.7 y otra al cerrar T1.7b y otra al preparar T2.5b.

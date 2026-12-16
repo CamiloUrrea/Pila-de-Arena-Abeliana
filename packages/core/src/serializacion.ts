@@ -1,4 +1,5 @@
 import { FASES, TIPOS_GRANO } from './tipos.ts';
+import { IDS_ENEMIGO } from './data/enemigos.ts';
 import type { ErrorDeserializacion, Estado, EstadoFlujo, Resultado } from './tipos.ts';
 import { validarEstado } from './validacion.ts';
 
@@ -43,6 +44,7 @@ export function serializar(estado: Estado): string {
         meta: config.meta,
         multiplicadorPorOleada: config.multiplicadorPorOleada,
         topeOleadas: config.topeOleadas,
+        ...(config.horda === undefined ? {} : { horda: { vidas: config.horda.vidas, llegadas: config.horda.llegadas } }),
       },
       celdas: estado.celdas,
       fase: estado.fase,
@@ -56,6 +58,20 @@ export function serializar(estado: Estado): string {
       tiradasRestantes: estado.tiradasRestantes,
       puntos: estado.puntos,
       rng: { siembra: estado.rng.siembra, mazo: estado.rng.mazo },
+      ...(estado.avalancha === undefined
+        ? {}
+        : {
+            avalancha: {
+              vidas: estado.avalancha.vidas,
+              turno: estado.avalancha.turno,
+              enemigos: estado.avalancha.enemigos.map((e) => ({ id: e.id, tipo: e.tipo, x: e.x, y: e.y, vida: e.vida, espera: e.espera })),
+              pendientes: estado.avalancha.pendientes,
+              siguienteId: estado.avalancha.siguienteId,
+              derrotados: estado.avalancha.derrotados,
+              escapados: estado.avalancha.escapados,
+              flujo: estado.avalancha.flujo,
+            },
+          }),
     },
   });
 }
@@ -129,8 +145,47 @@ function registro<L extends Record<string, Lector<unknown>>>(lectores: L): Lecto
   };
 }
 
-const leerEstado = registro({
-  config: registro({
+/**
+ * Objeto con las claves de `base` y, si están, las de `opcionales`: las opcionales que faltan no son un error y no
+ * aparecen en el resultado.
+ */
+function conOpcionales<B extends object, O extends Record<string, Lector<unknown>>>(
+  base: Lector<B>,
+  opcionales: O,
+): Lector<B & Partial<Leidos<O>>> {
+  return (valor, ruta) => {
+    if (!esRegistro(valor)) return fallo(ruta, 'debe ser un objeto');
+    const resto: Record<string, unknown> = { ...valor };
+    const extra: [string, unknown][] = [];
+    for (const [clave, lector] of Object.entries(opcionales)) {
+      if (!Object.hasOwn(valor, clave)) continue;
+      const leido = lector(valor[clave], unir(ruta, clave));
+      if (!leido.ok) return leido;
+      extra.push([clave, leido.valor]);
+      delete resto[clave];
+    }
+    const leidoBase = base(resto, ruta);
+    if (!leidoBase.ok) return leidoBase;
+    // Estrechamiento desde unknown: cada clave opcional presente se leyó con su lector.
+    return { ok: true, valor: { ...leidoBase.valor, ...(Object.fromEntries(extra) as Partial<Leidos<O>>) } };
+  };
+}
+
+const leerHorda = registro({ vidas: numero, llegadas: arreglo(arreglo(literal(IDS_ENEMIGO))) });
+
+const leerAvalancha = registro({
+  vidas: numero,
+  turno: numero,
+  enemigos: arreglo(registro({ id: numero, tipo: literal(IDS_ENEMIGO), x: numero, y: numero, vida: numero, espera: numero })),
+  pendientes: arreglo(literal(IDS_ENEMIGO)),
+  siguienteId: numero,
+  derrotados: numero,
+  escapados: numero,
+  flujo,
+});
+
+const leerEstadoBase = registro({
+  config: conOpcionales(registro({
     lado: numero,
     umbral: numero,
     tiradas: numero,
@@ -140,7 +195,7 @@ const leerEstado = registro({
     meta: numero,
     multiplicadorPorOleada: numero,
     topeOleadas: numero,
-  }),
+  }), { horda: leerHorda }),
   celdas: arreglo(arreglo(numero)),
   fase: literal(FASES),
   mano: arreglo(registro({ tipo: literal(TIPOS_GRANO), celda: nulable(registro({ x: numero, y: numero })) })),
@@ -151,6 +206,8 @@ const leerEstado = registro({
   puntos: numero,
   rng: registro({ siembra: flujo, mazo: flujo }),
 });
+
+const leerEstado = conOpcionales(leerEstadoBase, { avalancha: leerAvalancha });
 
 /**
  * Inversa exacta de `serializar`: comprueba la forma del JSON a mano y valida el estado con `validarEstado`.

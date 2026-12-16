@@ -14,6 +14,11 @@ export const FASES: readonly Fase[] = ['colocando', 'ganada', 'perdida'];
  * `validarConfig` dice qué valores son válidos.
  */
 export type Config = {
+  /**
+   * Modo Avalancha: si está, la ronda se gana al acabar con la horda y se pierde al quedarse sin vidas; `meta` no
+   * decide nada (los puntos son solo marcador). Sin ella, la ronda clásica de meta y tiradas.
+   */
+  readonly horda?: Horda;
   readonly lado: number;
   readonly umbral: number;
   readonly tiradas: number;
@@ -23,6 +28,51 @@ export type Config = {
   readonly meta: number;
   readonly multiplicadorPorOleada: number;
   readonly topeOleadas: number;
+};
+
+/** Tipos de enemigo del modo Avalancha. */
+export type IdEnemigo = 'escarabajo' | 'caparazon' | 'avispa';
+
+/** Definición de un tipo de enemigo como datos: vida inicial, cada cuántas tiradas avanza y cuántas filas baja. */
+export type DefinicionEnemigo = {
+  readonly id: IdEnemigo;
+  readonly vida: number;
+  readonly avanzaCada: number;
+  readonly filas: number;
+};
+
+/**
+ * La horda de una ronda Avalancha: las vidas del jugador y los enemigos que llegan. `llegadas[0]` llegan al crear la
+ * ronda y `llegadas[t]` tras resolver la tirada `t`; los que no caben en la fila de arriba esperan a la siguiente.
+ */
+export type Horda = { readonly vidas: number; readonly llegadas: readonly (readonly IdEnemigo[])[] };
+
+/**
+ * Un enemigo en el tablero, en la celda `(x, y)`. `espera` son las tiradas que le faltan para avanzar (0: avanza al
+ * terminar la próxima). `id` lo identifica en los eventos.
+ */
+export type Enemigo = {
+  readonly id: number;
+  readonly tipo: IdEnemigo;
+  readonly x: number;
+  readonly y: number;
+  readonly vida: number;
+  readonly espera: number;
+};
+
+/** Lo que el modo Avalancha añade al estado de la ronda. */
+export type EstadoAvalancha = {
+  readonly vidas: number;
+  /** Tiradas resueltas: la próxima llegada de la horda es `llegadas[turno + 1]`. */
+  readonly turno: number;
+  readonly enemigos: readonly Enemigo[];
+  /** Enemigos que ya llegaron según la horda pero esperan sitio en la fila de arriba, en orden. */
+  readonly pendientes: readonly IdEnemigo[];
+  readonly siguienteId: number;
+  readonly derrotados: number;
+  readonly escapados: number;
+  /** Flujo de azar `horda`: la columna de cada llegada. */
+  readonly flujo: EstadoFlujo;
 };
 
 /** Estado de un flujo xoshiro128**: cuatro enteros sin signo de 32 bits, nunca todos cero. */
@@ -77,6 +127,8 @@ export type Estado = {
   readonly puntos: number;
   /** Estado de cada flujo de azar con nombre. */
   readonly rng: EstadoRng;
+  /** Solo en el modo Avalancha (con `config.horda`). */
+  readonly avalancha?: EstadoAvalancha;
 };
 
 /** Resultado tipado de una operación que puede fallar sin lanzar: `{ ok: true, valor }` o `{ ok: false, error }`. */

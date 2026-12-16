@@ -36,7 +36,7 @@ function mezclar(z: number): number {
  * @returns El estado del flujo.
  * @throws RangeError si la semilla no es un entero de 0 a 2^32−1.
  */
-export function derivarFlujo(semilla: number, nombre: NombreFlujo): EstadoFlujo {
+export function derivarFlujo(semilla: number, nombre: NombreFlujo | 'horda'): EstadoFlujo {
   if (!Number.isInteger(semilla) || semilla < 0 || semilla >= DOS_A_LA_32) {
     throw new RangeError(`la semilla debe ser un entero de 0 a 2^32−1: ${semilla}`);
   }

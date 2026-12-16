@@ -35,20 +35,28 @@ export type { CurvaPartida, ErrorCurva } from './data/curva.ts';
 export { IDS_PODER, PODERES, aplicarPoderes, esIdPoder } from './data/poderes.ts';
 export type { CampoPoder, DefinicionPoder, EfectoPoder, IdPoder } from './data/poderes.ts';
 
+// Enemigos del modo Avalancha, como datos.
+export { ENEMIGOS, IDS_ENEMIGO, esIdEnemigo } from './data/enemigos.ts';
+
 // Tipos.
 export type { ErrorResolucion } from './oleadas.ts';
 export type {
   Colocacion,
   Config,
+  DefinicionEnemigo,
   DefinicionGrano,
+  Enemigo,
   ErrorConfig,
   ErrorDeserializacion,
   ErrorEstado,
   Estado,
+  EstadoAvalancha,
   EstadoFlujo,
   EstadoRng,
   Fase,
   GranoMano,
+  Horda,
+  IdEnemigo,
   NombreFlujo,
   Resultado,
   TipoGrano,
@@ -58,6 +66,11 @@ export type {
   ColocacionDeshecha,
   Derrumbe,
   Direccion,
+  EnemigoAvanza,
+  EnemigoDanado,
+  EnemigoDerrotado,
+  EnemigoEscapa,
+  EnemigoLlega,
   Evento,
   GranoColocado,
   GranoFuera,

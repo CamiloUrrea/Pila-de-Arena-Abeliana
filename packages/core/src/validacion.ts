@@ -1,4 +1,6 @@
 import { dentro } from './rejilla.ts';
+import { ENEMIGOS, esIdEnemigo } from './data/enemigos.ts';
+import { hordaVencida } from './avalancha.ts';
 import { FASES, NOMBRES_FLUJO, TIPOS_GRANO } from './tipos.ts';
 import type { Config, ErrorConfig, ErrorEstado, Estado, Resultado } from './tipos.ts';
 
@@ -51,6 +53,24 @@ export function validarConfig(config: Config): Resultado<Config, ErrorConfig> {
   if (config.multiplicadorPorOleada < 0) return falla('multiplicadorPorOleada', 'no puede ser negativo');
   if (config.topeOleadas < 1) return falla('topeOleadas', 'debe ser al menos 1');
 
+  const { horda } = config;
+  if (horda !== undefined) {
+    if (!Number.isSafeInteger(horda.vidas) || horda.vidas < 1) return falla('horda.vidas', 'debe ser un entero de al menos 1');
+    if (horda.llegadas.length < 1) return falla('horda.llegadas', 'debe tener al menos una entrada');
+    let total = 0;
+    for (const [t, llegada] of horda.llegadas.entries()) {
+      for (const [i, id] of llegada.entries()) {
+        if (!esIdEnemigo(id)) return falla(`horda.llegadas[${t}][${i}]`, `enemigo desconocido: ${String(id)}`);
+      }
+      total += llegada.length;
+    }
+    if (total < 1) return falla('horda.llegadas', 'debe traer al menos un enemigo');
+    // Con estas tiradas, cada enemigo tiene tiempo de llegar y de cruzar el tablero aunque espere en la cola.
+    const lento = Math.max(...Object.values(ENEMIGOS).map((d) => d.avanzaCada));
+    const minimo = horda.llegadas.length + total + (config.lado + 1) * lento;
+    if (config.tiradas < minimo) return falla('tiradas', `con horda debe ser al menos ${minimo}`);
+  }
+
   return { ok: true, valor: config };
 }
 
@@ -92,14 +112,57 @@ export function validarEstado(estado: Estado): Resultado<Estado, ErrorEstado> {
     }
   }
 
-  const { meta } = estado.config;
-  const { fase, puntos, tiradasRestantes } = estado;
-  if (fase === 'ganada' && puntos < meta) return falla('fase', `ganada exige puntos (${puntos}) >= meta (${meta})`);
-  if (fase !== 'ganada' && puntos >= meta) return falla('fase', `${fase} exige puntos (${puntos}) < meta (${meta})`);
-  if (fase === 'perdida' && tiradasRestantes !== 0) {
-    return falla('fase', `perdida exige 0 tiradas restantes y quedan ${tiradasRestantes}`);
+  const { horda } = estado.config;
+  if ((horda === undefined) !== (estado.avalancha === undefined)) {
+    return falla('avalancha', 'debe estar si y solo si la configuración tiene horda');
   }
-  if (fase === 'colocando' && tiradasRestantes < 1) return falla('fase', 'colocando exige al menos 1 tirada restante');
+  if (horda !== undefined && estado.avalancha !== undefined) {
+    const a = estado.avalancha;
+    const enteros: readonly (readonly [string, number])[] = [
+      ['vidas', a.vidas],
+      ['turno', a.turno],
+      ['siguienteId', a.siguienteId],
+      ['derrotados', a.derrotados],
+      ['escapados', a.escapados],
+    ];
+    for (const [campo, valor] of enteros) {
+      if (!Number.isSafeInteger(valor) || valor < 0) return falla(`avalancha.${campo}`, 'debe ser un entero seguro mayor o igual que 0');
+    }
+    if (a.vidas > horda.vidas) return falla('avalancha.vidas', `no puede superar las de la horda (${horda.vidas})`);
+    const ocupadas = new Set<string>();
+    const ids = new Set<number>();
+    for (const [i, e] of a.enemigos.entries()) {
+      const ruta = `avalancha.enemigos[${i}]`;
+      if (!esIdEnemigo(e.tipo)) return falla(`${ruta}.tipo`, `enemigo desconocido: ${String(e.tipo)}`);
+      if (!dentro(lado, e.x, e.y)) return falla(ruta, 'está fuera de la rejilla');
+      const def = ENEMIGOS[e.tipo];
+      if (!Number.isSafeInteger(e.vida) || e.vida < 1 || e.vida > def.vida) return falla(`${ruta}.vida`, `debe ser un entero de 1 a ${def.vida}`);
+      if (!Number.isSafeInteger(e.espera) || e.espera < 0 || e.espera >= def.avanzaCada) {
+        return falla(`${ruta}.espera`, `debe ser un entero de 0 a ${def.avanzaCada - 1}`);
+      }
+      if (!Number.isSafeInteger(e.id) || e.id < 1 || e.id >= a.siguienteId || ids.has(e.id)) return falla(`${ruta}.id`, 'debe ser único y menor que siguienteId');
+      const clave = `${e.x},${e.y}`;
+      if (ocupadas.has(clave)) return falla(ruta, 'comparte celda con otro enemigo');
+      ocupadas.add(clave);
+      ids.add(e.id);
+    }
+    for (const [i, id] of a.pendientes.entries()) {
+      if (!esIdEnemigo(id)) return falla(`avalancha.pendientes[${i}]`, `enemigo desconocido: ${String(id)}`);
+    }
+    if (a.flujo.length !== 4 || a.flujo.some((p) => !Number.isInteger(p) || p < 0 || p > 0xffffffff) || a.flujo.every((p) => p === 0)) {
+      return falla('avalancha.flujo', 'debe ser un flujo válido');
+    }
+    const vencida = hordaVencida(horda, a);
+    const { fase, tiradasRestantes } = estado;
+    if (fase === 'ganada' && !(vencida && a.vidas > 0)) return falla('fase', 'ganada exige la horda vencida con vidas');
+    if (fase === 'perdida' && a.vidas > 0 && tiradasRestantes > 0) return falla('fase', 'perdida exige 0 vidas o 0 tiradas');
+    if (fase === 'colocando' && (vencida || a.vidas < 1 || tiradasRestantes < 1)) {
+      return falla('fase', 'colocando exige horda sin vencer, vidas y tiradas');
+    }
+  } else {
+    const errorFase = validarFaseClasica(estado);
+    if (errorFase !== null) return errorFase;
+  }
 
   const vistos = new Set<number>();
   for (const [j, i] of estado.ordenColocacion.entries()) {
@@ -140,4 +203,17 @@ export function validarEstado(estado: Estado): Resultado<Estado, ErrorEstado> {
   }
 
   return { ok: true, valor: estado };
+}
+
+/** Fase coherente con puntos y tiradas en la ronda clásica, o `null`. */
+function validarFaseClasica(estado: Estado): Resultado<Estado, ErrorEstado> | null {
+  const { meta } = estado.config;
+  const { fase, puntos, tiradasRestantes } = estado;
+  if (fase === 'ganada' && puntos < meta) return falla<Estado>('fase', `ganada exige puntos (${puntos}) >= meta (${meta})`);
+  if (fase !== 'ganada' && puntos >= meta) return falla<Estado>('fase', `${fase} exige puntos (${puntos}) < meta (${meta})`);
+  if (fase === 'perdida' && tiradasRestantes !== 0) {
+    return falla<Estado>('fase', `perdida exige 0 tiradas restantes y quedan ${tiradasRestantes}`);
+  }
+  if (fase === 'colocando' && tiradasRestantes < 1) return falla<Estado>('fase', 'colocando exige al menos 1 tirada restante');
+  return null;
 }

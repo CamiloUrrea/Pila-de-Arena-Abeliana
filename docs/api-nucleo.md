@@ -115,6 +115,13 @@ Los 12 eventos llevan el discriminante `tipo`, y sus puntos van siempre en cent�
 | `RondaGanada` | Cuando los puntos alcanzan la meta; conserva los sobrantes. |
 | `RondaPerdida` | Cuando se acaban las tiradas sin alcanzar la meta. |
 
+## Modo Avalancha
+
+`Config.horda` (opcional) activa el modo Avalancha y `Estado.avalancha` guarda su estado; ver «Modo Avalancha» en la
+especificación. Exporta `ENEMIGOS`, `IDS_ENEMIGO` y `esIdEnemigo`, los tipos `Horda`, `IdEnemigo`, `DefinicionEnemigo`,
+`Enemigo` y `EstadoAvalancha`, y los eventos `EnemigoLlega`, `EnemigoDanado`, `EnemigoDerrotado`, `EnemigoAvanza` y
+`EnemigoEscapa`. `derivarFlujo` acepta además el nombre `horda`. Sin horda, nada cambia respecto de la ronda clásica.
+
 ## Estabilidad
 
 La lista de nombres exportados está fijada por `packages/core/test/interfaz.test.ts`, que comprueba los nombres en tiempo de ejecución y, en el verificador de tipos, los tipos públicos. Cualquier cambio en la superficie (añadir, quitar o renombrar) es un cambio de interfaz: exige actualizar esa prueba y este documento en el mismo commit.

@@ -1,6 +1,7 @@
 import { derivarFlujo, enteroEnRango } from './azar.ts';
 import type { Evento } from './eventos.ts';
 import { crearMazo, robarMano } from './mazo.ts';
+import { iniciarAvalancha } from './avalancha.ts';
 import type { Config, ErrorConfig, Estado, Resultado } from './tipos.ts';
 import { validarConfig } from './validacion.ts';
 
@@ -36,9 +37,14 @@ export function crearRonda(
   const barajado = crearMazo(config.mazo, derivarFlujo(semilla, 'mazo'));
   const robo = robarMano(barajado.mazo, [], config.tamanoMano, barajado.flujo);
 
+  const copia = { ...config, siembra: { ...config.siembra }, mazo: { ...config.mazo } };
+  const avalancha = config.horda === undefined ? null : iniciarAvalancha(config.horda, celdas, derivarFlujo(semilla, 'horda'));
   const estado: Estado = {
-    config: { ...config, siembra: { ...config.siembra }, mazo: { ...config.mazo } },
-    celdas,
+    config:
+      config.horda === undefined
+        ? copia
+        : { ...copia, horda: { vidas: config.horda.vidas, llegadas: config.horda.llegadas.map((l) => [...l]) } },
+    celdas: avalancha === null ? celdas : avalancha.celdas,
     fase: 'colocando',
     mano: robo.mano,
     ordenColocacion: [],
@@ -47,6 +53,7 @@ export function crearRonda(
     tiradasRestantes: config.tiradas,
     puntos: 0,
     rng: { siembra, mazo: robo.flujo },
+    ...(avalancha === null ? {} : { avalancha: avalancha.avalancha }),
   };
-  return { ok: true, valor: { estado, eventos: [robo.evento] } };
+  return { ok: true, valor: { estado, eventos: [...(avalancha?.eventos ?? []), robo.evento] } };
 }
