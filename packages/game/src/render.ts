@@ -81,6 +81,8 @@ import type { Reproductor } from './reproductor.ts';
 import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo, siguienteRitmoBoton } from './ritmo.ts';
 import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
+import { GOLPE_INICIAL, pasarTiempo, registrarGolpes, zoomActual } from './golpeSeco.ts';
+import type { EstadoGolpe } from './golpeSeco.ts';
 import { opcionesFin } from './opcionesFin.ts';
 import type { OpcionFin } from './opcionesFin.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
@@ -307,6 +309,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     return prevision.dano;
   };
 
+  /** Congelado y zoom de los golpes a los bichos durante la cascada en curso. */
+  let golpe: EstadoGolpe = GOLPE_INICIAL;
+  /** Vida total de los bichos del estado a la vista, para medir el daño de la cascada. */
+  const vidaTotal = (): number => ui?.estado.avalancha?.enemigos.reduce((s, e) => s + e.vida, 0) ?? 0;
+
   /** Dibuja los enemigos del modo Avalancha del estado a la vista, con la cascada en curso; se mueven con el tablero. */
   const dibujarEnemigosActuales = (): void => {
     vaciar(capaEnemigos);
@@ -319,8 +326,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       if (cuadro.marcha !== null) lista = describirMarcha(ui.estado, animacion.final.estado, marcha, cuadro.marcha);
       else if (cuadro.tMs >= marcha.inicio + marcha.duracion) lista = describirEnemigos(animacion.final.estado);
     }
+    // Fuera de la marcha y de las repeticiones, cada golpe nuevo congela un instante y empuja el tablero.
+    if (animacion !== null && !animacion.repeticion && cuadro !== null && cuadro.marcha === null && (marcha === null || cuadro.tMs < marcha.inicio)) {
+      golpe = registrarGolpes(golpe, { dano: vidaTotal() - lista.reduce((s, e) => s + e.vida, 0), caidos: lista.filter((e) => e.caido).length });
+    }
     if (lista.length > 0) capaEnemigos.addChild(dibujarEnemigos(tablero, lista, reloj));
     capaEnemigos.position.copyFrom(capaTablero.position);
+    capaEnemigos.scale.copyFrom(capaTablero.scale);
   };
 
   /**
@@ -350,7 +362,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     // El temblor mueve el tablero; los puntos viajeros, que van al medidor, no.
     const paso = tablero.celda + tablero.hueco;
     const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
-    capaTablero.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
+    // El empujón de zoom de los golpes crece desde el centro del tablero.
+    const zoom = temblor && cuadro !== null ? zoomActual(golpe) : 0;
+    const centroX = tablero.tablero.x + tablero.tablero.ancho / 2;
+    const centroY = tablero.tablero.y + tablero.tablero.alto / 2;
+    capaTablero.scale.set(1 + zoom);
+    capaTablero.position.set(desplazamiento.x * paso - centroX * zoom, desplazamiento.y * paso - centroY * zoom);
     if (mano !== undefined) narracion.mostrar(cuadro?.narracion ?? null, mano.descripcion, mano.texto);
     if (cuadro === null) {
       mostrarPopups([], tablero, indicadores);
@@ -541,6 +558,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     opciones.alRepetir?.();
     // Mientras dura se muestra lo de antes de confirmar; al acabar, `final` devuelve el estado real tal cual.
     ui = r.valor.antes;
+    golpe = GOLPE_INICIAL;
     animacion = { rep: r.valor.rep, final: terminarRepeticion(r.valor), repeticion: true, candidata: null, partitura: partitura(r.valor.rep.cascada), sonadoHasta: -1 };
     mensaje = null;
     celdaRaton = null;
@@ -572,6 +590,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       return;
     }
     const bichos = (estadoAntes.avalancha?.enemigos ?? []).map((e) => ({ x: e.x, y: e.y, vida: e.vida }));
+    golpe = GOLPE_INICIAL;
     animacion = {
       rep: crearReproductor(cascada.valor),
       final: paso.valor.ui,
@@ -609,7 +628,10 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     gesto = avanzarGesto(gesto, reloj);
     const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerandoAhora());
     if (animacion !== null && !ayudaAbierta) {
-      animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmoReloj) };
+      // El golpe seco congela la cascada unos milisegundos tras cada golpe a un bicho.
+      const paso = pasarTiempo(golpe, ticker.deltaMS);
+      golpe = paso.golpe;
+      animacion = { ...animacion, rep: avanzar(animacion.rep, paso.avanceMs, ritmoReloj) };
       // Suena lo que tocaba entre el cuadro anterior y este.
       const ahora = cuadroActual(animacion.rep).tMs;
       for (const senal of senalesEntre(animacion.partitura, animacion.sonadoHasta, ahora)) opciones.alSenal?.(senal);
@@ -1342,18 +1364,32 @@ function corazon(g: Graphics, x: number, y: number, r: number): void {
  * Los enemigos del modo Avalancha: un cuerpo redondo del color de su tipo con dos ojos que miran hacia abajo y su
  * vida en puntos. Al recibir un golpe destellan y se agitan; los de la fila de abajo a punto de escapar laten en rojo.
  */
+/** La caída de un bicho con avance `u` de 0 a 1: el cuerpo sube y se desvanece y un anillo blanco se abre. */
+function dibujarCaida(centro: Punto, radio: number, u: number, color: number): Graphics {
+  const g = new Graphics();
+  const sube = radio * 1.1 * (1 - (1 - u) ** 2);
+  g.circle(centro.x, centro.y - sube, radio * (1 + 0.5 * u)).fill({ color, alpha: 1 - u });
+  g.circle(centro.x, centro.y, radio * (1 + 1.6 * u)).stroke({ width: Math.max(2, radio * 0.35 * (1 - u)), color: TEMA.enemigos.golpe, alpha: 1 - u });
+  return g;
+}
+
 function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number): Container {
   const estilo = TEMA.enemigos;
   const contenedor = new Container();
   for (const e of enemigos) {
-    if (e.caido) continue;
-    const g = new Graphics();
-    g.alpha = e.opacidad;
     const centro = aPixeles(d, e.x, e.y);
     const radio = (d.celda * estilo.escala) / 2;
+    if (e.caido) {
+      // Al caer, mientras dura el impacto de su celda: sale despedido hacia arriba, se hincha y estalla en un anillo.
+      if (e.golpe > 0) contenedor.addChild(dibujarCaida(centro, radio, 1 - e.golpe, estilo.tipos[e.tipo].cuerpo));
+      continue;
+    }
+    const g = new Graphics();
+    g.alpha = e.opacidad;
     const agitar = e.golpe * radio * 0.18 * Math.sin(reloj / 18);
+    // El golpe lo empuja hacia atrás (arriba, contra su avance) y lo aplasta un poco.
     const cx = centro.x + agitar;
-    const cy = centro.y;
+    const cy = centro.y - e.golpe * e.golpe * radio * 0.35;
     const r = radio * (1 + 0.12 * e.golpe);
     const tipo = estilo.tipos[e.tipo];
     if (e.peligro) {
