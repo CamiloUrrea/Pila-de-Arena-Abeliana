@@ -305,8 +305,8 @@ describe('etiqueta de cadena', () => {
     const c = cascadaCruz();
     const etiquetas = oleadas(c).map((p) => [0, 0.5, 0.99].map((f) => muestrear(c, p.inicio + f * p.duracion).etiqueta));
     expect(etiquetas).toEqual([
-      Array(3).fill({ oleada: 1, multiplicador: '×1' }),
-      Array(3).fill({ oleada: 2, multiplicador: '×1,5' }),
+      [0, 0.5, 0.99].map((f) => ({ oleada: 1, multiplicador: '×1', progreso: expect.closeTo(f, 6) })),
+      [0, 0.5, 0.99].map((f) => ({ oleada: 2, multiplicador: '×1,5', progreso: expect.closeTo(f, 6) })),
     ]);
     expect(muestrear(c, c.duracionTotal).etiqueta).toBeNull();
   });
@@ -316,7 +316,7 @@ describe('etiqueta de cadena', () => {
       for (const t of jugar(5, semilla, semilla, 10)) {
         const p = oleadas(cascadaDe(t)).find((o) => o.k === 3);
         if (p === undefined) continue;
-        expect(muestrear(cascadaDe(t), p.inicio + 1).etiqueta).toEqual({ oleada: 3, multiplicador: '×2' });
+        expect(muestrear(cascadaDe(t), p.inicio + 1).etiqueta).toMatchObject({ oleada: 3, multiplicador: '×2' });
         return;
       }
     }
@@ -332,7 +332,10 @@ describe('etiqueta de cadena', () => {
             for (const f of [0, 0.25, 0.5, 0.75, 0.999]) {
               const m = muestrear(c, p.inicio + f * p.duracion);
               if (p.tipo === 'adicion') expect(m.etiqueta).toBeNull();
-              else expect(m.etiqueta).toEqual({ oleada: p.k, multiplicador: `×${formatearPuntos(100 + multiplicador * (p.k - 1))}` });
+              else {
+                expect(m.etiqueta).toMatchObject({ oleada: p.k, multiplicador: `×${formatearPuntos(100 + multiplicador * (p.k - 1))}` });
+                expect(m.etiqueta?.progreso).toBeCloseTo(f, 6);
+              }
             }
           }
         }

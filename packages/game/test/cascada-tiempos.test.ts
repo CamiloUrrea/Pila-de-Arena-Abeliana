@@ -12,6 +12,7 @@ import {
   modoRepeticion,
   muestrear,
   ordenDerrumbe,
+  amplitudTemblor,
 } from '../src/cascada.ts';
 import type { Cascada, Coordenada, PasoOleada } from '../src/cascada.ts';
 import { CASCADA, LADO_MAXIMO, leerParametros, temblorActivo } from '../src/parametros.ts';
@@ -327,27 +328,38 @@ describe('temblor', () => {
     throw new Error('ninguna partida tuvo oleadas grandes y pequeñas');
   }
 
-  it('solo hay temblor tras las oleadas grandes, al llegar su último grano, y es leve', () => {
+  it('cada oleada grande tiembla desde su primer derrumbe hasta después de su último grano, más fuerte cuanto mayor', () => {
     const c = cascadaConTemblor();
     const grandes = oleadas(c).filter((p) => p.derrumbes.length >= CASCADA.temblor.umbralDerrumbes);
-    expect(c.temblores.map((tb) => tb.inicio)).toEqual(grandes.map((p) => p.finVuelos));
-    const { amplitud } = CASCADA.temblor;
+    expect(c.temblores.map((tb) => tb.inicio)).toEqual(grandes.map((p) => p.finAnticipacion));
+    expect(c.temblores.map((tb) => tb.inicio + tb.duracion)).toEqual(grandes.map((p) => p.finVuelos + CASCADA.temblor.duracionMs * p.factor));
+    expect(c.temblores.map((tb) => tb.amplitud)).toEqual(grandes.map((p) => amplitudTemblor(p.derrumbes.length, p.k)));
+    const tope = CASCADA.temblor.amplitudMaxima;
+    expect(tope).toBeLessThan(0.5);
     for (const tb of c.temblores) {
+      expect(tb.amplitud).toBeLessThanOrEqual(tope);
       for (const f of [0, 0.1, 0.33, 0.5, 0.77, 0.99]) {
         const { temblor } = muestrear(c, tb.inicio + f * tb.duracion);
-        expect(Math.abs(temblor.x)).toBeLessThanOrEqual(amplitud * (1 - f) + 1e-12);
-        expect(Math.abs(temblor.y)).toBeLessThanOrEqual(amplitud * (1 - f) + 1e-12);
+        expect(Math.abs(temblor.x)).toBeLessThanOrEqual(tope + 1e-12);
+        expect(Math.abs(temblor.y)).toBeLessThanOrEqual(tope + 1e-12);
       }
       expect(Math.hypot(muestrear(c, tb.inicio + 0.1 * tb.duracion).temblor.x, muestrear(c, tb.inicio + 0.1 * tb.duracion).temblor.y)).toBeGreaterThan(0);
     }
-    expect(amplitud).toBeLessThanOrEqual(0.1);
-    // Fuera de los temblores (que pueden seguir al empezar la oleada siguiente), nada.
+    // Fuera de los temblores, nada.
     const enTemblor = (t: number) => c.temblores.some((tb) => tb.inicio <= t && t < tb.inicio + tb.duracion);
     for (let i = 0; i <= 200; i++) {
       const t = (i / 200) * c.duracionTotal;
       if (!enTemblor(t)) expect(muestrear(c, t).temblor).toEqual({ x: 0, y: 0 });
     }
     expect(muestrear(c, c.duracionTotal).temblor).toEqual({ x: 0, y: 0 });
+  });
+
+  it('la amplitud crece con los derrumbes y la oleada, con tope', () => {
+    const { umbralDerrumbes, amplitud, amplitudMaxima } = CASCADA.temblor;
+    expect(amplitudTemblor(umbralDerrumbes, 1)).toBeCloseTo(amplitud, 12);
+    expect(amplitudTemblor(umbralDerrumbes + 3, 1)).toBeGreaterThan(amplitudTemblor(umbralDerrumbes, 1));
+    expect(amplitudTemblor(umbralDerrumbes + 3, 3)).toBeGreaterThan(amplitudTemblor(umbralDerrumbes + 3, 1));
+    expect(amplitudTemblor(1000, 50)).toBe(amplitudMaxima);
   });
 
   it('se desactiva con ?temblor=0 y con prefers-reduced-motion', () => {

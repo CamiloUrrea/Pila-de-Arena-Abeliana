@@ -68,6 +68,7 @@ import {
 } from './indicadores.ts';
 import type { Indicadores } from './indicadores.ts';
 import { CASCADA, LADO_MAXIMO } from './parametros.ts';
+import { cadenaDe, estallidoDe } from './estallido.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
 import type { Reproductor } from './reproductor.ts';
@@ -1232,7 +1233,52 @@ function dibujarCuadro(d: Disposicion, cuadro: Cuadro): Container {
       .stroke({ width: w, color: contorno, alpha: g.opacidad });
   }
   contenedor.addChild(granos);
+  contenedor.addChild(dibujarEstallidos(d, cuadro));
+  const cadena = dibujarCadena(d, cuadro);
+  if (cadena !== null) contenedor.addChild(cadena);
   return contenedor;
+}
+
+/** Onda y chispas de cada derrumbe en su pulso de impacto. */
+function dibujarEstallidos(d: Disposicion, cuadro: Cuadro): Graphics {
+  const g = new Graphics();
+  for (const impacto of cuadro.impactos) {
+    const e = estallidoDe(impacto);
+    const centro = aPixeles(d, e.onda.x, e.onda.y);
+    if (e.onda.opacidad > 0 && e.onda.radio > 0) {
+      g.circle(centro.x, centro.y, e.onda.radio * d.celda).stroke({ width: Math.max(1, e.onda.grosor * d.celda), color: e.onda.color, alpha: e.onda.opacidad });
+    }
+    for (const c of e.chispas) {
+      if (c.opacidad <= 0) continue;
+      const p = aPixeles(d, c.x, c.y);
+      g.circle(p.x, p.y, Math.max(1, c.radio * d.celda)).fill({ color: e.colorChispas, alpha: c.opacidad });
+    }
+  }
+  return g;
+}
+
+/** Texto «¡CADENA ×k!» en el centro del tablero durante las oleadas largas. */
+function dibujarCadena(d: Disposicion, cuadro: Cuadro): Container | null {
+  const cadena = cadenaDe(cuadro.etiqueta);
+  if (cadena === null) return null;
+  const estilo = TEMA.animacion.estallido.cadena;
+  const texto = new Text({
+    text: TEXTOS.cadena(cadena.oleada),
+    style: {
+      fontFamily: TEMA.tipografia.familia,
+      fontWeight: 'bold',
+      fontSize: Math.max(8, estilo.tamano * d.celda),
+      fill: estilo.color,
+      stroke: { color: estilo.contorno, width: Math.max(2, estilo.tamano * d.celda * 0.16) },
+    },
+  });
+  texto.anchor.set(0.5);
+  texto.position.set(d.tablero.x + d.tablero.ancho / 2, d.tablero.y + d.tablero.alto / 2);
+  // No más ancho que el tablero.
+  const tope = texto.width > 0 ? (d.tablero.ancho * 0.95) / texto.width : cadena.escala;
+  texto.scale.set(Math.min(cadena.escala, tope));
+  texto.alpha = cadena.opacidad;
+  return texto;
 }
 
 /**

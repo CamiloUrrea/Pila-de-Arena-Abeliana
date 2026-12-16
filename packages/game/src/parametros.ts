@@ -66,16 +66,25 @@ export type ParametrosCascada = {
   readonly periodoInestableMs: number;
   /** Multiplicador del reloj de la cascada mientras se mantiene Espacio. Más alto: el atajo acelera más. */
   readonly factorAcelerar: number;
-  /** Temblor leve de la pantalla al terminar una oleada grande. */
+  /**
+   * Temblor de la pantalla durante cada oleada con bastantes derrumbes: empieza con su primer derrumbe, dura mientras
+   * caen sus celdas y se amortigua después. Su amplitud crece con los derrumbes y con la oleada, hasta un tope.
+   */
   readonly temblor: {
     /**
      * Derrumbes mínimos para que una oleada haga temblar la pantalla. Más bajo: tiembla a menudo y pierde valor;
      * más alto: solo en las oleadas memorables.
      */
     readonly umbralDerrumbes: number;
-    /** Desplazamiento máximo, en lados de celda. Más alto: más impacto, pero puede marear. */
+    /** Desplazamiento base, en lados de celda, de una oleada en el umbral. Más alto: más impacto, pero puede marear. */
     readonly amplitud: number;
-    /** Duración del temblor, que se amortigua hasta 0. Más alto: más pesado. */
+    /** Lo que suma a la amplitud cada derrumbe por encima del umbral. */
+    readonly amplitudPorDerrumbe: number;
+    /** Fracción que suma a la amplitud cada oleada después de la primera (0,2 = un 20 % más por oleada). */
+    readonly crecimientoPorOleada: number;
+    /** Tope de la amplitud, también cuando se solapan temblores. Debe quedar por debajo de medio lado de celda. */
+    readonly amplitudMaxima: number;
+    /** Lo que dura la amortiguación tras el último derrumbe de la oleada. Más alto: más pesado. */
     readonly duracionMs: number;
     /** Oscilaciones por segundo. Más alto: vibración; más bajo: bamboleo. */
     readonly frecuenciaHz: number;
@@ -87,15 +96,23 @@ export const CASCADA: ParametrosCascada = {
   intervaloCeldasMs: 110,
   intervaloCeldasMinimoMs: 20,
   vueloGranoMs: 260,
-  pulsoImpactoMs: 200,
-  escalaImpacto: 0.18,
+  pulsoImpactoMs: 320,
+  escalaImpacto: 0.3,
   escalaAnticipacion: 0.08,
   pausaEntreOleadasMs: 160,
   presupuestoOleadaMs: 2400,
   puntosViajeros: { esperaMs: 200, viajeMs: 450, curva: 'entradaSalidaCuadratica' },
   periodoInestableMs: 500,
   factorAcelerar: 4,
-  temblor: { umbralDerrumbes: 6, amplitud: 0.06, duracionMs: 260, frecuenciaHz: 28 },
+  temblor: {
+    umbralDerrumbes: 2,
+    amplitud: 0.04,
+    amplitudPorDerrumbe: 0.012,
+    crecimientoPorOleada: 0.2,
+    amplitudMaxima: 0.22,
+    duracionMs: 300,
+    frecuenciaHz: 24,
+  },
 };
 
 /**

@@ -329,9 +329,9 @@ export function construirCascada(
     const { temblor } = parametros;
     if (paso.derrumbes.length >= temblor.umbralDerrumbes) {
       const t: Temblor = {
-        inicio: paso.finVuelos,
-        duracion: temblor.duracionMs * paso.factor,
-        amplitud: temblor.amplitud,
+        inicio: paso.finAnticipacion,
+        duracion: paso.finVuelos - paso.finAnticipacion + temblor.duracionMs * paso.factor,
+        amplitud: amplitudTemblor(paso.derrumbes.length, k, parametros),
         frecuenciaHz: temblor.frecuenciaHz,
       };
       temblores.push(t);
@@ -606,8 +606,11 @@ export type Popup = {
   readonly escala: number;
 };
 
-/** Etiqueta de cadena de la oleada en curso: su número y el multiplicador de sus granos («×1,5»). */
-export type Etiqueta = { readonly oleada: number; readonly multiplicador: string };
+/** Etiqueta de cadena de la oleada en curso: su número, el multiplicador de sus granos («×1,5») y el avance de la oleada. */
+export type Etiqueta = { readonly oleada: number; readonly multiplicador: string; readonly progreso: number };
+
+/** Una celda en su pulso de impacto: avance entre 0 y 1 y oleada `k` de su derrumbe. */
+export type Impacto = Coordenada & { readonly progreso: number; readonly k: number };
 
 /** Cuadro de la animación en un instante. */
 export type Cuadro = {
@@ -619,8 +622,8 @@ export type Cuadro = {
   readonly granosEnVuelo: readonly GranoEnVuelo[];
   /** Celdas de la oleada marcadas durante su anticipación, con su intensidad entre 0 y 1. */
   readonly alertas: readonly (Coordenada & { readonly intensidad: number })[];
-  /** Celdas en su pulso de impacto, con su avance entre 0 y 1. */
-  readonly impactos: readonly (Coordenada & { readonly progreso: number })[];
+  /** Celdas en su pulso de impacto, con su avance entre 0 y 1 y la oleada `k` de su derrumbe. */
+  readonly impactos: readonly Impacto[];
   /** Celdas cuya carga mostrada alcanza el umbral, con la intensidad de su pulso entre 0 y 1. */
   readonly inestables: readonly (Coordenada & { readonly intensidad: number })[];
   /** Celdas que reciben granos, con el avance de su efecto de aparición entre 0 y 1. */
@@ -702,7 +705,7 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, para
     popups,
     etiqueta: null,
     puntosTirada,
-    temblor: temblorEn(cascada.temblores, t),
+    temblor: temblorEn(cascada.temblores, t, parametros),
     narracion: cascada.narraciones.find((n) => n.inicio <= t && t < n.fin)?.texto ?? null,
     terminado: false,
   };
@@ -730,12 +733,12 @@ function muestrearPaso(cascada: Cascada, paso: Paso, t: number, base: Base, tema
   // que ya le llegó.
   const celdas = copiar(paso.antes);
   const granosEnVuelo: GranoEnVuelo[] = [];
-  const impactos: (Coordenada & { readonly progreso: number })[] = [];
+  const impactos: Impacto[] = [];
   for (const d of paso.derrumbes) {
     if (d.inicio > t) continue;
     const fila = celdas[d.celda.y];
     if (fila !== undefined) fila[d.celda.x] = (fila[d.celda.x] ?? 0) - PERDIDA;
-    if (t < d.inicio + d.impacto) impactos.push({ ...d.celda, progreso: (t - d.inicio) / d.impacto });
+    if (t < d.inicio + d.impacto) impactos.push({ ...d.celda, progreso: (t - d.inicio) / d.impacto, k: paso.k });
     for (const v of d.vuelos) {
       if (v.llegada <= t) {
         const destino = v.fuera ? undefined : celdas[v.hacia.y];
@@ -759,7 +762,7 @@ function muestrearPaso(cascada: Cascada, paso: Paso, t: number, base: Base, tema
     granosEnVuelo,
     alertas,
     impactos,
-    etiqueta: etiquetaDe(paso.k, cascada.multiplicadorPorOleada),
+    etiqueta: etiquetaDe(paso.k, cascada.multiplicadorPorOleada, (t - paso.inicio) / paso.duracion),
   };
 }
 
@@ -784,23 +787,42 @@ function inestablesDe(cascada: Cascada, celdas: Celdas, t: number): (Coordenada 
 }
 
 /**
- * Desplazamiento del temblor en `t`: una oscilación amortiguada (de la amplitud a 0 a lo largo de su duración) en
- * los dos ejes, desfasados para que no vaya en diagonal. Fuera de todo temblor, `(0, 0)`.
+ * Amplitud del temblor de una oleada `k` con `derrumbes` derrumbes: la base, más lo de cada derrumbe sobre el umbral,
+ * crecida un `crecimientoPorOleada` por oleada y acotada a `amplitudMaxima`.
  */
-function temblorEn(temblores: readonly Temblor[], t: number): Coordenada {
+export function amplitudTemblor(derrumbes: number, k: number, parametros: ParametrosCascada = CASCADA): number {
+  const tb = parametros.temblor;
+  const base = tb.amplitud + tb.amplitudPorDerrumbe * Math.max(0, derrumbes - tb.umbralDerrumbes);
+  return Math.min(tb.amplitudMaxima, base * (1 + tb.crecimientoPorOleada * Math.max(0, k - 1)));
+}
+
+/**
+ * Desplazamiento del temblor en `t`: la suma de los temblores en curso, cada uno una oscilación amortiguada (de su
+ * amplitud a 0 a lo largo de su duración) en los dos ejes, desfasados para que no vaya en diagonal; la suma se acota a
+ * `amplitudMaxima` en cada eje. Fuera de todo temblor, `(0, 0)`.
+ */
+function temblorEn(temblores: readonly Temblor[], t: number, parametros: ParametrosCascada): Coordenada {
+  let x = 0;
+  let y = 0;
+  let alguno = false;
   for (const tb of temblores) {
     if (t < tb.inicio || t >= tb.inicio + tb.duracion) continue;
+    alguno = true;
     const transcurrido = t - tb.inicio;
     const amplitud = tb.amplitud * (1 - transcurrido / tb.duracion);
     const fase = (2 * Math.PI * tb.frecuenciaHz * transcurrido) / 1000;
-    return { x: amplitud * Math.sin(fase), y: amplitud * Math.sin(1.3 * fase + Math.PI / 3) };
+    x += amplitud * Math.sin(fase);
+    y += amplitud * Math.sin(1.3 * fase + Math.PI / 3);
   }
-  return SIN_TEMBLOR;
+  if (!alguno) return SIN_TEMBLOR;
+  const tope = parametros.temblor.amplitudMaxima;
+  const acotar1 = (v: number): number => Math.min(tope, Math.max(-tope, v));
+  return { x: acotar1(x), y: acotar1(y) };
 }
 
 /** Etiqueta de la oleada `k`: el multiplicador de sus granos, en centésimas, como «×1,5». */
-function etiquetaDe(k: number, multiplicadorPorOleada: number): Etiqueta {
-  return { oleada: k, multiplicador: `×${formatearPuntos(valorGranoFuera(k, multiplicadorPorOleada))}` };
+function etiquetaDe(k: number, multiplicadorPorOleada: number, progreso: number): Etiqueta {
+  return { oleada: k, multiplicador: `×${formatearPuntos(valorGranoFuera(k, multiplicadorPorOleada))}`, progreso };
 }
 
 /** Escala de los puntos flotantes de la oleada `k`: `min(escalaMaxima, 1 + crecimientoPorOleada × (k − 1))`. */

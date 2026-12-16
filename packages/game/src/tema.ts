@@ -160,6 +160,23 @@ export type Tema = {
     readonly opacidadAlerta: number;
     /** Destello de la celda que se derrumba: color y opacidad al empezar el pulso de impacto (baja hasta 0). */
     readonly destelloImpacto: { readonly color: number; readonly opacidad: number };
+    /**
+     * Estallido de cada derrumbe: una onda que se abre desde la celda y chispas que salen disparadas. Las medidas van
+     * en lados de celda; el color de las chispas cambia con la oleada (la última del arreglo vale para las siguientes).
+     */
+    readonly estallido: {
+      readonly onda: { readonly color: number; readonly radioMaximo: number; readonly grosor: number; readonly opacidad: number };
+      readonly chispas: {
+        readonly colores: readonly number[];
+        readonly base: number;
+        readonly porOleada: number;
+        readonly maximo: number;
+        readonly distancia: number;
+        readonly radio: number;
+      };
+      /** Texto de cadena grande en el centro del tablero desde esta oleada; su tamaño en lados de celda. */
+      readonly cadena: { readonly desdeOleada: number; readonly tamano: number; readonly color: number; readonly contorno: number };
+    };
     /** Distancia que recorre un grano que sale del tablero, en lados de celda desde el centro de su origen. */
     readonly distanciaFuera: number;
     /** Último tramo del vuelo, como fracción de su duración, en el que se desvanece un grano que sale del tablero. */
@@ -331,7 +348,12 @@ export const TEMA: Tema = {
     curva: 'entradaSalidaCubica',
     pulsosAlerta: 1,
     opacidadAlerta: 0.85,
-    destelloImpacto: { color: 0xf5f0ff, opacidad: 0.7 },
+    destelloImpacto: { color: 0xffffff, opacidad: 0.95 },
+    estallido: {
+      onda: { color: 0xf5f0ff, radioMaximo: 0.95, grosor: 0.08, opacidad: 0.9 },
+      chispas: { colores: [0xf5f0ff, 0x00e5ff, 0xffe600, 0xff9100, 0xff2e93], base: 6, porOleada: 1, maximo: 12, distancia: 0.85, radio: 0.075 },
+      cadena: { desdeOleada: 2, tamano: 0.75, color: 0xffe600, contorno: 0x0a0420 },
+    },
     distanciaFuera: 1.1,
     tramoDesvanecer: 0.4,
     escalaAparicion: 0.12,

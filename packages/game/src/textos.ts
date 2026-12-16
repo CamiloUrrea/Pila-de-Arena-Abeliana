@@ -25,6 +25,8 @@ export const TEXTOS = {
   confirmar: 'Confirmar',
   manoCompleta: 'Mano completa: se confirma sola (o deshaz)',
   resolviendo: 'Resolviendo…',
+  /** Texto grande del centro del tablero en las oleadas largas. */
+  cadena: (oleada: number): string => `¡CADENA ×${oleada}!`,
   /** Línea de información durante la cascada, con la pista de controles: «Resolviendo… · Mantén Espacio: ×4 · …». */
   resolviendoConPista: (factor: string, entrada: Entrada = 'teclado'): string =>
     entrada === 'tactil'
