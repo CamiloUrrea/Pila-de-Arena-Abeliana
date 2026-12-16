@@ -382,3 +382,25 @@ Resultado con 200 partidas por ronda:
 | 5 | aleatorio | 0 % | 0 % | 0.0 |
 
 **Fiebre (2026-12-16).** `Confirmar` acepta `fiebre: true`, que dobla el daño de los derrumbes a los bichos (`DANO_FIEBRE`). La fiebre la gana la persona soltando fichas al compás, en el cliente; los bots no la usan, así que la corrida de `avalancha` da exactamente la tabla de arriba (cazador 100/100/94/66/45 %). La fiebre hace las rondas más fáciles para quien juega a ritmo; si las rondas 4 y 5 resultan cortas en las pruebas con personas, se puede subir su horda.
+
+
+## Modo Héroe (prototipo, 2026-12-16)
+
+`pnpm --filter @pila/sim heroe [partidas]` juega los `NIVELES_HEROE` con cuatro bots: `quieto` (no se mueve), `aleatorio`, y `buscadorN`, que prueba todas las secuencias de N pulsos y valora vidas, derrotados, la vida de los bichos y la arena cargada a su alrededor. Quedarse quieto o moverse al azar no debe ganar; pensar unos pulsos sí.
+
+Modo Héroe: 100 partidas por nivel y bot (semillas 1..100)
+
+| Nivel | Bot | Gana | Derrotados | Vidas al ganar | Pulsos |
+| --- | --- | --- | --- | --- | --- |
+| 1 | quieto | 0 % | 0 % | - | 43 |
+| 1 | aleatorio | 0 % | 8 % | - | 48 |
+| 1 | buscador1 | 25 % | 49 % | 1.6 | 69 |
+| 1 | buscador3 | 100 % | 82 % | 1.7 | 80 |
+| 2 | quieto | 0 % | 0 % | - | 31 |
+| 2 | aleatorio | 0 % | 5 % | - | 39 |
+| 2 | buscador1 | 0 % | 23 % | - | 53 |
+| 2 | buscador3 | 70 % | 81 % | 1.2 | 93 |
+| 3 | quieto | 0 % | 0 % | - | 25 |
+| 3 | aleatorio | 0 % | 2 % | - | 29 |
+| 3 | buscador1 | 0 % | 14 % | - | 41 |
+| 3 | buscador3 | 21 % | 70 % | 1.0 | 81 |

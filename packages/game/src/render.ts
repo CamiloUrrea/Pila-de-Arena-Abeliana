@@ -1459,7 +1459,7 @@ function corazon(g: Graphics, x: number, y: number, r: number): void {
  * vida en puntos. Al recibir un golpe destellan y se agitan; los de la fila de abajo a punto de escapar laten en rojo.
  */
 /** La caída de un bicho con avance `u` de 0 a 1: el cuerpo sube y se desvanece y un anillo blanco se abre. */
-function dibujarCaida(centro: Punto, radio: number, u: number, color: number): Graphics {
+export function dibujarCaida(centro: Punto, radio: number, u: number, color: number): Graphics {
   const g = new Graphics();
   const sube = radio * 1.1 * (1 - (1 - u) ** 2);
   g.circle(centro.x, centro.y - sube, radio * (1 + 0.5 * u)).fill({ color, alpha: 1 - u });
@@ -1467,7 +1467,7 @@ function dibujarCaida(centro: Punto, radio: number, u: number, color: number): G
   return g;
 }
 
-function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number, altura = 0): Container {
+export function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number, altura = 0): Container {
   const estilo = TEMA.enemigos;
   const contenedor = new Container();
   for (const e of enemigos) {

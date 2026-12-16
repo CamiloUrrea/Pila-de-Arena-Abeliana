@@ -5,6 +5,7 @@
 import type { Almacen } from './almacenamiento.ts';
 import { copiarAlPortapapeles } from './exportacion.ts';
 import { crearJuego } from './juego.ts';
+import { arrancarHeroe } from './modoHeroe.ts';
 import type { EscenaJuego } from './juego.ts';
 import { fechaDiaria } from './diario.ts';
 import { leerParametros, semillaAleatoria, temblorActivo, urlConSemilla } from './parametros.ts';
@@ -51,6 +52,13 @@ const almacenNavegador: Almacen = {
 };
 
 async function arrancar(): Promise<void> {
+  // Prototipo del modo Héroe: `?modo=heroe` abre su propia escena, sin el resto del juego.
+  if (new URLSearchParams(window.location.search).get('modo') === 'heroe') {
+    const sonido = crearSonido(window);
+    sonido.silenciar(new URLSearchParams(window.location.search).get('sonido') === '0');
+    await arrancarHeroe(document.getElementById('juego') ?? document.body, sonido, semillaAleatoria());
+    return;
+  }
   const parametros = leerParametros(window.location.search, semillaAleatoria);
   if (!parametros.ok) {
     mostrarError(

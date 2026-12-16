@@ -39,6 +39,8 @@ export type { CampoPoder, DefinicionPoder, EfectoPoder, IdPoder } from './data/p
 export { ENEMIGOS, IDS_ENEMIGO, esIdEnemigo } from './data/enemigos.ts';
 export { CURVA_AVALANCHA, leerHorda } from './data/curva-avalancha.ts';
 export { DANO_FIEBRE } from './avalancha.ts';
+export { MOVIMIENTOS, NIVELES_HEROE, PULSOS_POR_AVANCE, iniciarHeroe, leerGrupos, periodoEnemigo, pulsoHeroe } from './heroe.ts';
+export type { ConfigHeroe, EnemigoHeroe, EstadoHeroe, EventoHeroe, Movimiento } from './heroe.ts';
 
 // Tipos.
 export type { ErrorResolucion } from './oleadas.ts';
