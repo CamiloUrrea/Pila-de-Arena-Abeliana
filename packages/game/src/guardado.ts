@@ -1,6 +1,7 @@
 // Guardado de la partida en curso (en el navegador, `localStorage`), para poder retomarla al volver a abrir el juego:
 // en un móvil, el sistema cierra las pestañas en segundo plano. Se guarda tras cada tirada confirmada y se borra al
 // ganar o perder la partida. Solo las partidas: el modo práctica no se guarda. Ninguna función lanza.
+import { esFechaDiaria } from './diario.ts';
 import { deserializar, esIdPoder, serializar } from '@pila/core';
 import { CURVA_PARTIDA } from './partida.ts';
 import type { Config, CurvaPartida, ErrorConfig, Estado, Resultado } from '@pila/core';
@@ -150,6 +151,7 @@ export function leerPartida(almacen: Almacen, curva: CurvaPartida = CURVA_PARTID
     fase: p['fase'],
     poderes,
     ...(p['revivida'] === true ? { revivida: true as const } : {}),
+    ...(esFechaDiaria(p['diario']) ? { diario: p['diario'] } : {}),
   };
   if (partida.ronda > partida.rondas || (partida.fase === 'rondaGanada' && partida.ronda === partida.rondas)) {
     return invalido('ronda fuera de la curva');

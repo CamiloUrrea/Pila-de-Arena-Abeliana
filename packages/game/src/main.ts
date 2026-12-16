@@ -6,6 +6,7 @@ import type { Almacen } from './almacenamiento.ts';
 import { copiarAlPortapapeles } from './exportacion.ts';
 import { crearJuego } from './juego.ts';
 import type { EscenaJuego } from './juego.ts';
+import { fechaDiaria } from './diario.ts';
 import { leerParametros, semillaAleatoria, temblorActivo, urlConSemilla } from './parametros.ts';
 import { idSesion } from './registro.ts';
 import { crearEscena } from './render.ts';
@@ -77,6 +78,10 @@ async function arrancar(): Promise<void> {
     entorno: {
       ahoraMs: () => Date.now(),
       fechaIso: () => new Date().toISOString(),
+      fechaLocal: () => {
+        const hoy = new Date();
+        return fechaDiaria(hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate());
+      },
       semillaAleatoria,
       cambiarSemilla: (semilla) => {
         const { pathname, search, hash } = window.location;

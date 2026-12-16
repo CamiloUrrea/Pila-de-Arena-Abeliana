@@ -12,7 +12,9 @@ import { borrarPartida, guardarPartida, leerPartida, retomarPartida, seguimiento
 import type { ErrorGuardado, PartidaGuardada } from './guardado.ts';
 import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
-import { partidaTerminada, puedeRevivir, resumenPartida, revivir, siguienteRonda, terminarRonda } from './partida.ts';
+import { anotarDiario, leerMejorDiario, semillaDiaria } from './diario.ts';
+import type { MejorDiario } from './diario.ts';
+import { crearPartida, partidaTerminada, puedeRevivir, resumenPartida, revivir, siguienteRonda, terminarRonda } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import {
   cerrarRegistro,
@@ -49,7 +51,7 @@ export type InfoSesion = {
 };
 
 /** Lo que puede pedir el jugador al terminar una ronda. */
-export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida' | 'revivir';
+export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida' | 'revivir' | 'desafioDiario';
 
 /** Lo mínimo que el controlador necesita de la escena (en el navegador, la de `render.ts`). */
 export type EscenaJuego = {
@@ -74,6 +76,8 @@ export type EntornoJuego = {
   readonly ahoraMs: () => number;
   /** Fecha en ISO 8601, para el cierre de cada registro. */
   readonly fechaIso: () => string;
+  /** Fecha local de hoy, «AAAA-MM-DD», para el desafío diario. */
+  readonly fechaLocal: () => string;
   /** Una semilla aleatoria de 32 bits, para una partida nueva u otra ronda de práctica. */
   readonly semillaAleatoria: () => number;
   /** Sustituye la semilla de la URL sin recargar la página. */
@@ -144,6 +148,7 @@ export function continuacionValida(continuacion: Continuacion, partida: EstadoPa
     case 'siguienteRonda':
       return partida?.fase === 'rondaGanada';
     case 'nuevaPartida':
+    case 'desafioDiario':
       return partida !== null && partidaTerminada(partida);
     case 'revivir':
       return partida !== null && puedeRevivir(partida);
@@ -256,6 +261,9 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
     persistir();
   };
 
+  /** Mejor resultado del desafío diario en curso, tras su última ronda terminada. */
+  let mejorDiario: MejorDiario | null = null;
+
   const infoSesion = (): InfoSesion => {
     const deLaSesion = registros.filter((r) => r.sesion === sesion);
     const resumen = resumenSesion(deLaSesion);
@@ -268,9 +276,19 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         resumen: null,
       };
     }
+    const diario = partida.diario === undefined ? null : (mejorDiario?.fecha === partida.diario ? mejorDiario : leerMejorDiario(almacen, partida.diario));
     return {
-      banda: TEXTOS.bandaPartida({ jugador, partida: numeroPartida, ronda: partida.ronda, rondas: partida.rondas, lado, mejorRonda: resumen.mejorRonda }),
-      linea: describirSesionPartidas(resumen, partida.rondas),
+      banda: TEXTOS.bandaPartida({
+        jugador,
+        partida: numeroPartida,
+        ronda: partida.ronda,
+        rondas: partida.rondas,
+        lado,
+        mejorRonda: resumen.mejorRonda,
+        diario: partida.diario !== undefined,
+      }),
+      linea:
+        partida.diario === undefined ? describirSesionPartidas(resumen, partida.rondas) : TEXTOS.lineaDiario(diario?.rondasSuperadas ?? 0, partida.rondas),
       resumen: resumenPartida(deLaSesion.filter((r) => r.partida === numeroPartida)),
     };
   };
@@ -371,7 +389,15 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         registros = [...registros, registro];
         persistir();
         // La partida avanza con el resultado: rondaGanada (se puede seguir), ganada o perdida.
-        if (partida !== null) actual = { ...actual, partida: terminarRonda(partida, registro.resultado) };
+        if (partida !== null) {
+          const tras = terminarRonda(partida, registro.resultado);
+          actual = { ...actual, partida: tras };
+          // En el desafío diario, cada ronda ganada o la partida perdida actualizan el mejor resultado del día.
+          if (tras.diario !== undefined) {
+            const superadas = tras.fase === 'perdida' ? tras.ronda - 1 : tras.ronda;
+            mejorDiario = anotarDiario(almacen, tras.diario, superadas);
+          }
+        }
         escena.fijarSesion(infoSesion());
       },
       alCopiar: async () => {
@@ -391,6 +417,13 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
           siguiente = rondaJuegoDePartida(siguienteRonda(partida, poder));
         } else if (continuacion === 'revivir' && partida !== null) {
           siguiente = rondaJuegoDePartida(revivir(partida));
+        } else if (continuacion === 'desafioDiario') {
+          // La partida del día, desde la ronda 1, igual para todos; la URL no cambia (su semilla no es la de la URL).
+          const fecha = entorno.fechaLocal();
+          const p = crearPartida(semillaDiaria(fecha));
+          siguiente = p.ok
+            ? rondaJuegoDePartida({ ...p.valor, diario: fecha })
+            : { ok: false, error: { campo: 'ronda', motivo: `debe ser un entero de 1 a ${p.error.rondas}` } };
         } else {
           semillaNueva = entorno.semillaAleatoria();
           siguiente = empezarJuego(modo, semillaNueva);
@@ -405,7 +438,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
           registros = [...registros.slice(0, -1), marcarPidioOtra(ultima)];
           persistir();
         }
-        if (continuacion === 'nuevaPartida') numeroPartida++;
+        if (continuacion === 'nuevaPartida' || continuacion === 'desafioDiario') numeroPartida++;
         if (semillaNueva !== null) entorno.cambiarSemilla(semillaNueva);
         actual = siguiente.valor;
         numero++;

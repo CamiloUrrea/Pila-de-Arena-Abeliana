@@ -22,15 +22,15 @@ describe('opcionesFin', () => {
     }
   });
 
-  it('al perder sin haber revivido: revivir (con el número de la ronda) y nueva partida', () => {
+  it('al perder sin haber revivido: revivir (con el número de la ronda), nueva partida y desafío diario', () => {
     const ops = opcionesFin(estadoEn('perdida'), PARTIDA);
-    expect(ops.map((o) => o.continuacion)).toEqual(['revivir', 'nuevaPartida']);
+    expect(ops.map((o) => o.continuacion)).toEqual(['revivir', 'nuevaPartida', 'desafioDiario']);
     expect(ops[0]?.descripcion).toContain('ronda 2');
   });
 
-  it('sin opciones tras revivir, al ganar la última ronda y en práctica', () => {
-    expect(opcionesFin(estadoEn('perdida'), { ...PARTIDA, revivida: true })).toEqual([]);
-    expect(opcionesFin(estadoEn('ganada'), { ...PARTIDA, ronda: PARTIDA.rondas })).toEqual([]);
+  it('tras revivir o al ganar la última ronda: nueva partida y desafío diario; en práctica, ninguna', () => {
+    expect(opcionesFin(estadoEn('perdida'), { ...PARTIDA, revivida: true }).map((o) => o.continuacion)).toEqual(['nuevaPartida', 'desafioDiario']);
+    expect(opcionesFin(estadoEn('ganada'), { ...PARTIDA, ronda: PARTIDA.rondas }).map((o) => o.continuacion)).toEqual(['nuevaPartida', 'desafioDiario']);
     expect(opcionesFin(estadoEn('perdida'), null)).toEqual([]);
   });
 });

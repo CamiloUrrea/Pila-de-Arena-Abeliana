@@ -23,6 +23,8 @@ export type EstadoPartida = {
   readonly poderes: readonly IdPoder[];
   /** Si ya se usó el revivir de la partida (una vez por partida). */
   readonly revivida?: true;
+  /** Fecha («AAAA-MM-DD») si es la partida del desafío diario de ese día. */
+  readonly diario?: string;
 };
 
 /** La curva de la partida del juego: la del modo Avalancha. */

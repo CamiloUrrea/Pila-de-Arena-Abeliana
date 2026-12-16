@@ -84,7 +84,7 @@ describe('guardar y leer la partida', () => {
   it('la partida revivida se guarda y se lee como revivida', () => {
     const almacen = almacenFalso();
     const g = guardadoTras(0);
-    const revivida = { ...g, partida: { ...g.partida, revivida: true as const } };
+    const revivida = { ...g, partida: { ...g.partida, revivida: true as const, diario: '2026-12-16' } };
     guardarPartida(almacen, revivida);
     expect(leerPartida(almacen)).toEqual({ ok: true, valor: revivida });
   });
@@ -234,6 +234,7 @@ function juegoSobre(almacen: Almacen, modo: Modo = { tipo: 'partida', ronda: 1 }
     entorno: {
       ahoraMs: () => 1000,
       fechaIso: () => '2026-12-05T00:00:00.000Z',
+      fechaLocal: () => '2026-12-16',
       semillaAleatoria: () => 4242,
       cambiarSemilla: (s) => semillasUrl.push(s),
       copiar: () => Promise.resolve({ ok: true, valor: undefined }),

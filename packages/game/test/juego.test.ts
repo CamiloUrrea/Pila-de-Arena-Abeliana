@@ -7,6 +7,8 @@ import type { Almacen } from '../src/almacenamiento.ts';
 import { accionContinuar, esFinDeRonda, faseDeFlujo } from '../src/flujo.ts';
 import type { FaseFlujo } from '../src/flujo.ts';
 import { continuacionValida, crearJuego } from '../src/juego.ts';
+import { semillaDiaria } from '../src/diario.ts';
+import { TEXTOS } from '../src/textos.ts';
 import type { Continuacion, InfoSesion, Juego, Ronda } from '../src/juego.ts';
 import { GUIA } from '../src/parametros.ts';
 import type { Modo } from '../src/parametros.ts';
@@ -47,6 +49,7 @@ function banco(modo: Modo, semilla = 7, almacen: Almacen = almacenFalso(), guia:
     entorno: {
       ahoraMs: () => (reloj += 1000),
       fechaIso: () => '2026-10-08T00:00:00.000Z',
+      fechaLocal: () => '2026-12-16',
       semillaAleatoria: () => ++aleatoria,
       cambiarSemilla: (s) => semillasUrl.push(s),
       copiar: () => Promise.resolve({ ok: true, valor: undefined }),
@@ -181,6 +184,32 @@ describe('revivir', () => {
     expect(b.continuar()).toBe('nuevaPartida');
     expect(b.ultima().partida).toMatchObject({ ronda: 1, fase: 'jugando' });
     expect(b.ultima().partida?.revivida).toBeUndefined();
+  });
+});
+
+describe('desafío diario', () => {
+  it('al terminar una partida se puede jugar la del día: misma semilla para la misma fecha, banda y mejor del día', () => {
+    const b = banco(PARTIDA, 99);
+    b.terminar('perdida');
+    b.juego.alContinuar('desafioDiario');
+    const diaria = b.ultima().partida;
+    expect(diaria).toMatchObject({ ronda: 1, fase: 'jugando', diario: '2026-12-16', semilla: semillaDiaria('2026-12-16') });
+    expect(b.sesiones.at(-1)?.banda).toContain('Desafío diario');
+    b.terminar('ganada');
+    b.continuar();
+    b.terminar('perdida');
+    expect(b.sesiones.at(-1)?.linea).toBe(TEXTOS.lineaDiario(1, 5));
+    // Revivir sigue en el desafío diario, sin perder la fecha.
+    b.juego.alContinuar('revivir');
+    expect(b.ultima().partida).toMatchObject({ ronda: 2, diario: '2026-12-16', revivida: true });
+  });
+
+  it('no se puede pedir en mitad de una partida ni en práctica', () => {
+    const b = banco(PARTIDA, 99);
+    const antes = b.rondas.length;
+    b.juego.alContinuar('desafioDiario');
+    expect(b.rondas).toHaveLength(antes);
+    expect(continuacionValida('desafioDiario', null)).toBe(false);
   });
 });
 

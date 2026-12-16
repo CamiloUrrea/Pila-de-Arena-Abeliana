@@ -42,6 +42,10 @@ export const TEXTOS = {
   /** Las opciones del fin de una partida perdida que aún puede revivir. */
   revivir: { nombre: 'Revivir', descripcion: (ronda: number) => `Vuelve a jugar la ronda ${ronda} desde el principio (una vez por partida)` },
   nuevaPartidaOpcion: { nombre: 'Nueva partida', descripcion: 'Empieza otra vez desde la ronda 1' },
+  desafioDiario: { nombre: 'Desafío diario', descripcion: 'La misma partida para todos durante el día de hoy' },
+  /** Línea del fin en el desafío diario, con el mejor resultado del día. */
+  lineaDiario: (superadas: number, rondas: number): string =>
+    superadas >= rondas ? 'Desafío diario de hoy: ¡superado!' : `Desafío diario de hoy · tu mejor: ${superadas} de ${rondas} rondas superadas`,
   siguienteRonda: (lado: number): string => `Siguiente ronda (${describirLado(lado)})`,
   /** Banda superior en una partida: «Ana · Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8». */
   bandaPartida: (b: {
@@ -51,10 +55,12 @@ export const TEXTOS = {
     readonly rondas: number;
     readonly lado: number;
     readonly mejorRonda: number;
+    /** Si es la partida del desafío diario: «Desafío diario» en lugar de «Partida N». */
+    readonly diario?: boolean;
   }): string =>
     [
       ...(b.jugador === null ? [] : [b.jugador]),
-      `Partida ${b.partida}`,
+      b.diario === true ? 'Desafío diario' : `Partida ${b.partida}`,
       `Ronda ${b.ronda}/${b.rondas}`,
       describirLado(b.lado),
       ...(b.mejorRonda > 0 ? [`mejor ${b.mejorRonda}/${b.rondas}`] : []),

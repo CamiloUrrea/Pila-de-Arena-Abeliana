@@ -1,5 +1,5 @@
-// Las opciones con botón grande del fin de ronda, puras: los poderes al ganar una ronda que no es la última, y
-// «Revivir» o «Nueva partida» al perder una partida que aún puede revivir. Cada una dice qué continuación pide.
+// Las opciones con botón grande del fin de ronda, puras: los poderes al ganar una ronda que no es la última y, al
+// terminar la partida, «Revivir» (si se perdió y aún se puede), «Nueva partida» y «Desafío diario». Cada una dice qué continuación pide.
 import type { Estado, IdPoder } from '@pila/core';
 import type { Continuacion } from './juego.ts';
 import { ofertaPoderes, puedeRevivir } from './partida.ts';
@@ -23,10 +23,16 @@ export function opcionesFin(estado: Estado, partida: EstadoPartida | null): read
   if (estado.fase === 'ganada' && partida.ronda < partida.rondas) {
     return ofertaPoderes({ ...partida, fase: 'rondaGanada' }).map((id) => ({ ...describirPoder(id), continuacion: 'siguienteRonda', poder: id }));
   }
-  if (estado.fase === 'perdida' && puedeRevivir({ ...partida, fase: 'perdida' })) {
+  if (estado.fase === 'ganada' || estado.fase === 'perdida') {
+    // La partida terminó: revivir (si aún se puede), una partida nueva o el desafío del día.
+    const revive: OpcionFin[] =
+      estado.fase === 'perdida' && puedeRevivir({ ...partida, fase: 'perdida' })
+        ? [{ nombre: TEXTOS.revivir.nombre, descripcion: TEXTOS.revivir.descripcion(partida.ronda), continuacion: 'revivir', poder: null }]
+        : [];
     return [
-      { nombre: TEXTOS.revivir.nombre, descripcion: TEXTOS.revivir.descripcion(partida.ronda), continuacion: 'revivir', poder: null },
+      ...revive,
       { ...TEXTOS.nuevaPartidaOpcion, continuacion: 'nuevaPartida', poder: null },
+      { ...TEXTOS.desafioDiario, continuacion: 'desafioDiario', poder: null },
     ];
   }
   return [];

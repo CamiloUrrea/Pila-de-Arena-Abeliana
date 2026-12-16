@@ -187,6 +187,7 @@ function juegoDePrueba() {
     entorno: {
       ahoraMs: () => reloj,
       fechaIso: () => '2026-10-09T00:00:00.000Z',
+      fechaLocal: () => '2026-12-16',
       semillaAleatoria: () => 9,
       cambiarSemilla: () => undefined,
       copiar: () => Promise.resolve({ ok: true, valor: undefined }),
