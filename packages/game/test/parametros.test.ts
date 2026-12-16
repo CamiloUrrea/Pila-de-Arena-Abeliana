@@ -213,7 +213,7 @@ describe('leerParametros: partida (?ronda=) y modo práctica (?lado=)', () => {
     expect(modo('?semilla=5&ritmo=2&temblor=0&jugador=Ana')).toEqual({ tipo: 'partida', ronda: 1 });
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('?ronda=%i empieza la partida en esa ronda', (n) => {
+  it.each([1, 2, 3, 4, 5])('?ronda=%i empieza la partida en esa ronda', (n) => {
     expect(modo(`?ronda=${n}&semilla=3`)).toEqual({ tipo: 'partida', ronda: n });
   });
 
@@ -227,7 +227,7 @@ describe('leerParametros: partida (?ronda=) y modo práctica (?lado=)', () => {
     if (!r.ok) {
       expect(r.errores.map((e) => e.campo)).toEqual(['ronda']);
       expect(r.errores[0]?.recibido).toBe(n);
-      expect(r.errores[0]?.mensaje).toBe(`La ronda debe ser un número entero de 1 a 8; se recibió «${n}».`);
+      expect(r.errores[0]?.mensaje).toBe(`La ronda debe ser un número entero de 1 a 5; se recibió «${n}».`);
     }
   });
 

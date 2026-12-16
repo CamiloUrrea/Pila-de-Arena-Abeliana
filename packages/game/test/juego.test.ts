@@ -99,46 +99,46 @@ describe('regresión: «Siguiente ronda» tras ganar la ronda 1 (T3.7b)', () => 
     expect(b.rondas).toHaveLength(2);
     expect(lado(segunda)).toBe(4);
     expect(segunda.ui.estado.config).toEqual(CURVA_PARTIDA.rondas[1]);
-    expect(segunda.partida).toEqual({ semilla: 7, ronda: 2, rondas: 8, fase: 'jugando', poderes: [] });
+    expect(segunda.partida).toEqual({ semilla: 7, ronda: 2, rondas: 5, fase: 'jugando', poderes: [] });
     expect(b.juego.actual().semilla).toBe(semillaDeRonda(7, 2));
     expect(segunda.ui.estado.celdas).toHaveLength(4);
     // La siguiente ronda no cambia la semilla de la URL: es la misma partida.
     expect(b.semillasUrl).toEqual([]);
-    expect(b.sesiones.at(-1)?.banda).toBe('Partida 1 · Ronda 2/8 · 4×4 · mejor 1/8');
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 1 · Ronda 2/5 · 4×4 · mejor 1/5');
   });
 });
 
 describe('partida completa', () => {
-  it('8 rondas ganadas: cada una con el lado, la configuración y una semilla derivada distinta; luego, nueva partida desde la 1', () => {
+  it('5 rondas ganadas: cada una con el lado, la configuración y una semilla derivada distinta; luego, nueva partida desde la 1', () => {
     const b = banco(PARTIDA, 2026);
     const semillas: number[] = [];
-    for (let r = 1; r <= 8; r++) {
+    for (let r = 1; r <= 5; r++) {
       const ronda = b.ultima();
       const config = CURVA_PARTIDA.rondas[r - 1];
       expect(ronda.ui.estado.config).toEqual(config);
       expect(ronda.partida?.ronda).toBe(r);
       expect(b.juego.actual().semilla).toBe(semillaDeRonda(2026, r));
       semillas.push(b.juego.actual().semilla);
-      expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${r}/8 · ${config?.lado}×${config?.lado}`);
+      expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${r}/5 · ${config?.lado}×${config?.lado}`);
       const fase = b.terminar('ganada');
-      expect(fase).toBe(r < 8 ? 'rondaGanada' : 'partidaGanada');
-      if (r < 8) expect(b.continuar()).toBe('siguienteRonda');
+      expect(fase).toBe(r < 5 ? 'rondaGanada' : 'partidaGanada');
+      if (r < 5) expect(b.continuar()).toBe('siguienteRonda');
     }
-    expect(new Set(semillas).size).toBe(8);
-    expect(b.rondas.map(lado)).toEqual([3, 4, 5, 6, 6, 6, 6, 6]);
+    expect(new Set(semillas).size).toBe(5);
+    expect(b.rondas.map(lado)).toEqual([3, 4, 5, 6, 6]);
     expect(b.juego.actual().partida?.fase).toBe('ganada');
-    expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: 8, rondaAlcanzada: 8 });
+    expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: 5, rondaAlcanzada: 5 });
 
     // Nueva partida: desde la ronda 1, 3×3, con semilla nueva en la URL y la partida 2 en la banda.
     expect(b.continuar()).toBe('nuevaPartida');
     const nueva = b.ultima();
     expect(lado(nueva)).toBe(3);
-    expect(nueva.partida).toEqual({ semilla: 1001, ronda: 1, rondas: 8, fase: 'jugando', poderes: [] });
+    expect(nueva.partida).toEqual({ semilla: 1001, ronda: 1, rondas: 5, fase: 'jugando', poderes: [] });
     expect(b.semillasUrl).toEqual([1001]);
-    expect(b.sesiones.at(-1)?.banda).toBe('Partida 2 · Ronda 1/8 · 3×3 · mejor 8/8');
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 2 · Ronda 1/5 · 3×3 · mejor 5/5');
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('perder la ronda %i termina la partida, no ofrece la siguiente y la nueva empieza en la 1 (3×3)', (k) => {
+  it.each([1, 2, 3, 4, 5])('perder la ronda %i termina la partida, no ofrece la siguiente y la nueva empieza en la 1 (3×3)', (k) => {
     const b = banco(PARTIDA, 99);
     for (let r = 1; r < k; r++) {
       b.terminar('ganada');
@@ -162,12 +162,12 @@ describe('partida completa', () => {
 });
 
 describe('?ronda=N', () => {
-  it.each([2, 4, 6, 8])('?ronda=%i: la primera ronda ya usa el lado de esa ronda, y «Nueva partida» vuelve a empezar en ella', (n) => {
+  it.each([2, 4, 5])('?ronda=%i: la primera ronda ya usa el lado de esa ronda, y «Nueva partida» vuelve a empezar en ella', (n) => {
     const b = banco({ tipo: 'partida', ronda: n }, 5);
     const config = CURVA_PARTIDA.rondas[n - 1];
     expect(b.ultima().ui.estado.config).toEqual(config);
     expect(b.ultima().partida?.ronda).toBe(n);
-    expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${n}/8 · ${config?.lado}×${config?.lado}`);
+    expect(b.sesiones.at(-1)?.banda).toContain(`Ronda ${n}/5 · ${config?.lado}×${config?.lado}`);
     b.terminar('perdida');
     expect(b.continuar()).toBe('nuevaPartida');
     expect(b.ultima().partida?.ronda).toBe(n);
@@ -242,7 +242,7 @@ describe('registro de las rondas', () => {
 });
 
 describe('continuacionValida', () => {
-  const p = (fase: 'jugando' | 'rondaGanada' | 'ganada' | 'perdida') => ({ semilla: 1, ronda: 2, rondas: 8, fase, poderes: [] });
+  const p = (fase: 'jugando' | 'rondaGanada' | 'ganada' | 'perdida') => ({ semilla: 1, ronda: 2, rondas: 5, fase, poderes: [] });
   it('otra ronda solo en práctica; siguiente solo tras ganar una ronda; nueva partida solo con la partida terminada', () => {
     expect(continuacionValida('otraRonda', null)).toBe(true);
     expect(continuacionValida('otraRonda', p('rondaGanada'))).toBe(false);

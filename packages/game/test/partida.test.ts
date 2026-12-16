@@ -37,15 +37,15 @@ function jugarResultados(p0: EstadoPartida, resultados: readonly ('ganada' | 'pe
 
 describe('crearPartida', () => {
   it('empieza en la ronda 1, jugando, con el número de rondas de la curva', () => {
-    expect(partida(7)).toEqual({ semilla: 7, ronda: 1, rondas: 8, fase: 'jugando', poderes: [] });
+    expect(partida(7)).toEqual({ semilla: 7, ronda: 1, rondas: 5, fase: 'jugando', poderes: [] });
   });
 
-  it.each([1, 4, 8])('puede empezar en la ronda %i (?ronda=)', (n) => {
+  it.each([1, 4, 5])('puede empezar en la ronda %i (?ronda=)', (n) => {
     expect(partida(7, n)).toMatchObject({ ronda: n, fase: 'jugando' });
   });
 
-  it.each([0, 9, 2.5, -1, Number.NaN])('una ronda inicial %d fuera de la curva da un error tipado', (n) => {
-    expect(crearPartida(7, n)).toEqual({ ok: false, error: { tipo: 'RondaFueraDeCurva', ronda: n, rondas: 8 } });
+  it.each([0, 6, 2.5, -1, Number.NaN])('una ronda inicial %d fuera de la curva da un error tipado', (n) => {
+    expect(crearPartida(7, n)).toEqual({ ok: false, error: { tipo: 'RondaFueraDeCurva', ronda: n, rondas: 5 } });
   });
 
   it('lee el número de rondas de la curva, sin suponer 8', () => {
@@ -58,36 +58,36 @@ describe('crearPartida', () => {
 });
 
 describe('transiciones', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7])('ganar la ronda %i lleva a rondaGanada y después a la siguiente', (n) => {
+  it.each([1, 2, 3, 4])('ganar la ronda %i lleva a rondaGanada y después a la siguiente', (n) => {
     const ganada = terminarRonda(partida(7, n), 'ganada');
     expect(ganada).toMatchObject({ ronda: n, fase: 'rondaGanada' });
     expect(partidaTerminada(ganada)).toBe(false);
     expect(siguienteRonda(ganada)).toMatchObject({ ronda: n + 1, fase: 'jugando' });
   });
 
-  it('ganar la ronda 8 gana la partida y no hay ronda siguiente', () => {
-    const ganada = terminarRonda(partida(7, 8), 'ganada');
-    expect(ganada).toMatchObject({ ronda: 8, fase: 'ganada' });
+  it('ganar la ronda 5 gana la partida y no hay ronda siguiente', () => {
+    const ganada = terminarRonda(partida(7, 5), 'ganada');
+    expect(ganada).toMatchObject({ ronda: 5, fase: 'ganada' });
     expect(partidaTerminada(ganada)).toBe(true);
     expect(siguienteRonda(ganada)).toBe(ganada);
     expect(configSiguiente(ganada)).toBeNull();
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('perder la ronda %i termina la partida, perdida, sin ronda siguiente', (n) => {
+  it.each([1, 2, 3, 4, 5])('perder la ronda %i termina la partida, perdida, sin ronda siguiente', (n) => {
     const perdida = terminarRonda(partida(7, n), 'perdida');
     expect(perdida).toMatchObject({ ronda: n, fase: 'perdida' });
     expect(partidaTerminada(perdida)).toBe(true);
     expect(siguienteRonda(perdida)).toBe(perdida);
   });
 
-  it('una partida entera ganada recorre las 8 rondas con los lados 3, 4, 5, 6, 6, 6, 6 y 6', () => {
-    const estados = jugarResultados(partida(), Array<'ganada'>(8).fill('ganada'));
-    expect(estados.map((e) => e.fase)).toEqual([...Array<string>(7).fill('rondaGanada'), 'ganada']);
+  it('una partida entera ganada recorre las 5 rondas con los lados 3, 4, 5, 6 y 6', () => {
+    const estados = jugarResultados(partida(), Array<'ganada'>(5).fill('ganada'));
+    expect(estados.map((e) => e.fase)).toEqual([...Array<string>(4).fill('rondaGanada'), 'ganada']);
     const lados = estados.map((e) => {
       const c = configDeRondaActual(e);
       return c.ok ? c.valor.lado : 0;
     });
-    expect(lados).toEqual([3, 4, 5, 6, 6, 6, 6, 6]);
+    expect(lados).toEqual([3, 4, 5, 6, 6]);
   });
 
   it('fuera de su fase, terminar y seguir no cambian nada', () => {
@@ -99,19 +99,19 @@ describe('transiciones', () => {
     expect(terminarRonda(perdida, 'ganada')).toBe(perdida);
   });
 
-  it('propiedad: con cualquier secuencia de resultados, la partida acaba en la primera derrota o tras ganar la 8', () => {
+  it('propiedad: con cualquier secuencia de resultados, la partida acaba en la primera derrota o tras ganar la 5', () => {
     fc.assert(
-      fc.property(fc.array(fc.constantFrom<'ganada' | 'perdida'>('ganada', 'perdida'), { minLength: 1, maxLength: 12 }), fc.integer({ min: 1, max: 8 }), (resultados, inicio) => {
+      fc.property(fc.array(fc.constantFrom<'ganada' | 'perdida'>('ganada', 'perdida'), { minLength: 1, maxLength: 12 }), fc.integer({ min: 1, max: 5 }), (resultados, inicio) => {
         const estados = jugarResultados(partida(1, inicio), resultados);
         const ultimo = estados.at(-1);
         const primeraDerrota = resultados.indexOf('perdida');
-        const hastaLaOcho = 8 - inicio + 1;
+        const hastaLaOcho = 5 - inicio + 1;
         if (primeraDerrota !== -1 && primeraDerrota < hastaLaOcho) {
           expect(estados).toHaveLength(primeraDerrota + 1);
           expect(ultimo?.fase).toBe('perdida');
         } else if (resultados.length >= hastaLaOcho) {
           expect(estados).toHaveLength(hastaLaOcho);
-          expect(ultimo).toMatchObject({ ronda: 8, fase: 'ganada' });
+          expect(ultimo).toMatchObject({ ronda: 5, fase: 'ganada' });
         } else {
           expect(ultimo?.fase).toBe('rondaGanada');
         }
@@ -154,12 +154,12 @@ describe('semillaDeRonda', () => {
       3705979955, 956177921, 506830889, 917415618, 998817322, 864928943, 3045376938, 3099949311,
     ]);
     // Ninguna ronda reutiliza la semilla de la partida.
-    expect([1, 2, 3, 4, 5, 6, 7, 8].map((r) => semillaDeRonda(2026, r))).not.toContain(2026);
+    expect([1, 2, 3, 4, 5].map((r) => semillaDeRonda(2026, r))).not.toContain(2026);
   });
 });
 
 describe('las rondas de la partida', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('la ronda %i usa la configuración de la curva y la semilla derivada', (n) => {
+  it.each([1, 2, 3, 4, 5])('la ronda %i usa la configuración de la curva y la semilla derivada', (n) => {
     const p = partida(2026, n);
     const r = rondaJuegoDePartida(p);
     if (!r.ok) throw new Error(r.error.motivo);
@@ -179,7 +179,7 @@ describe('las rondas de la partida', () => {
 
   it('empezarJuego: partida desde la ronda pedida, o ronda suelta de práctica con la semilla tal cual', () => {
     const enPartida = empezarJuego({ tipo: 'partida', ronda: 3 }, 99);
-    expect(enPartida.ok && enPartida.valor.partida).toEqual({ semilla: 99, ronda: 3, rondas: 8, fase: 'jugando', poderes: [] });
+    expect(enPartida.ok && enPartida.valor.partida).toEqual({ semilla: 99, ronda: 3, rondas: 5, fase: 'jugando', poderes: [] });
     expect(enPartida.ok && enPartida.valor.ui.estado.config.lado).toBe(5);
     const practica = empezarJuego({ tipo: 'practica', lado: 6 }, 99);
     expect(practica.ok && practica.valor.partida).toBeNull();
@@ -231,8 +231,8 @@ describe('resumenPartida', () => {
     expect(resumenPartida([])).toEqual({ rondasSuperadas: 0, rondaAlcanzada: 0, puntosAcumulados: 0, avalanchaMax: 0 });
   });
 
-  it('una partida ganada entera supera las 8 rondas', () => {
-    const registros = [1, 2, 3, 4, 5, 6, 7, 8].map((r) => registro(r, 'ganada', 5_000, r));
-    expect(resumenPartida(registros)).toMatchObject({ rondasSuperadas: 8, rondaAlcanzada: 8, avalanchaMax: 8 });
+  it('una partida ganada entera supera las 5 rondas', () => {
+    const registros = [1, 2, 3, 4, 5].map((r) => registro(r, 'ganada', 5_000, r));
+    expect(resumenPartida(registros)).toMatchObject({ rondasSuperadas: 5, rondaAlcanzada: 5, avalanchaMax: 5 });
   });
 });

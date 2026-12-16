@@ -44,7 +44,7 @@ describe('línea de comandos: configuración', () => {
     expect(r.errores.join('\n')).toMatch(/^error: /);
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('--ronda %i parte de la configuración de esa ronda de la curva', (n) => {
+  it.each([1, 2, 3, 4, 5])('--ronda %i parte de la configuración de esa ronda de la curva', (n) => {
     const archivo = join(temporal, `ronda-${n}.jsonl`);
     const r = ejecutar('--bot', 'ciclico', '--rondas', '2', '--ronda', String(n), '--salida', archivo);
     expect(r.codigo).toBe(0);

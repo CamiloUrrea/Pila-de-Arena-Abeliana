@@ -6,13 +6,13 @@ import { CONFIG_INICIAL, CURVA_PARTIDA, configDeRonda, crearRonda, validarConfig
 import type { CurvaPartida } from '../src/index.ts';
 
 describe('curva de la partida', () => {
-  it('tiene 8 rondas con lados 3, 4, 5, 6, 6, 6, 6 y 6', () => {
-    expect(CURVA_PARTIDA.rondas).toHaveLength(8);
-    expect(CURVA_PARTIDA.rondas.map((c) => c.lado)).toEqual([3, 4, 5, 6, 6, 6, 6, 6]);
+  it('tiene 5 rondas con lados 3, 4, 5, 6 y 6', () => {
+    expect(CURVA_PARTIDA.rondas).toHaveLength(5);
+    expect(CURVA_PARTIDA.rondas.map((c) => c.lado)).toEqual([3, 4, 5, 6, 6]);
   });
 
-  it('protege las metas calibradas: 5000, 4650, 4250, 2350, 3450, 3800, 4150 y 5000 centésimas', () => {
-    expect(CURVA_PARTIDA.rondas.map((c) => c.meta)).toEqual([5000, 4650, 4250, 2350, 3450, 3800, 4150, 5000]);
+  it('protege las metas calibradas con poderes: 5000, 5200, 6300, 7700 y 10100 centésimas', () => {
+    expect(CURVA_PARTIDA.rondas.map((c) => c.meta)).toEqual([5000, 5200, 6300, 7700, 10100]);
   });
 
   it('la ronda 1 es exactamente CONFIG_INICIAL', () => {
@@ -23,8 +23,8 @@ describe('curva de la partida', () => {
     for (const c of CURVA_PARTIDA.rondas) expect({ ...c, lado: CONFIG_INICIAL.lado, meta: CONFIG_INICIAL.meta }).toEqual(CONFIG_INICIAL);
   });
 
-  it('las metas de las rondas 5 a 8 crecen estrictamente', () => {
-    const metas = CURVA_PARTIDA.rondas.slice(4).map((c) => c.meta);
+  it('las metas crecen estrictamente', () => {
+    const metas = CURVA_PARTIDA.rondas.map((c) => c.meta);
     for (let i = 1; i < metas.length; i++) expect(metas[i]).toBeGreaterThan(metas[i - 1] ?? Infinity);
   });
 
@@ -37,12 +37,12 @@ describe('curva de la partida', () => {
 });
 
 describe('configDeRonda', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('la ronda %i da su configuración de la curva', (n) => {
+  it.each([1, 2, 3, 4, 5])('la ronda %i da su configuración de la curva', (n) => {
     expect(configDeRonda(n)).toEqual({ ok: true, valor: CURVA_PARTIDA.rondas[n - 1] });
   });
 
-  it.each([0, 9, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('la ronda %d está fuera de la curva: error tipado, sin lanzar', (n) => {
-    expect(configDeRonda(n)).toEqual({ ok: false, error: { tipo: 'RondaFueraDeCurva', ronda: n, rondas: 8 } });
+  it.each([0, 6, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('la ronda %d está fuera de la curva: error tipado, sin lanzar', (n) => {
+    expect(configDeRonda(n)).toEqual({ ok: false, error: { tipo: 'RondaFueraDeCurva', ronda: n, rondas: 5 } });
   });
 
   it('propiedad: con cualquier curva, acepta exactamente las rondas de 1 a su longitud', () => {

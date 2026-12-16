@@ -106,9 +106,9 @@ describe('describirGrano', () => {
     expect(TEXTOS.bandaPractica(1, 0, 42, 3)).toBe('Práctica · Ronda 1 · 0 ganadas · semilla 42 · lado 3');
     expect(TEXTOS.bandaPractica(2, 1, 42, 3)).toBe('Práctica · Ronda 2 · 1 ganada · semilla 42 · lado 3');
     expect(TEXTOS.bandaPractica(7, 4, 4294967295, 9, 'Ana')).toBe('Ana · Práctica · Ronda 7 · 4 ganadas · semilla 4294967295 · lado 9');
-    expect(TEXTOS.bandaPartida({ jugador: null, partida: 1, ronda: 1, rondas: 8, lado: 3, mejorRonda: 0 })).toBe('Partida 1 · Ronda 1/8 · 3×3');
-    expect(TEXTOS.bandaPartida({ jugador: 'Ana', partida: 2, ronda: 4, rondas: 8, lado: 6, mejorRonda: 5 })).toBe(
-      'Ana · Partida 2 · Ronda 4/8 · 6×6 · mejor 5/8',
+    expect(TEXTOS.bandaPartida({ jugador: null, partida: 1, ronda: 1, rondas: 5, lado: 3, mejorRonda: 0 })).toBe('Partida 1 · Ronda 1/5 · 3×3');
+    expect(TEXTOS.bandaPartida({ jugador: 'Ana', partida: 2, ronda: 4, rondas: 5, lado: 6, mejorRonda: 5 })).toBe(
+      'Ana · Partida 2 · Ronda 4/5 · 6×6 · mejor 5/5',
     );
     expect(TEXTOS.nuevaPartida).toBe('Nueva partida (Enter)');
     expect(TEXTOS.siguienteRonda(5)).toBe('Siguiente ronda (5×5)');
@@ -193,9 +193,9 @@ describe('describirFinDeRonda', () => {
   const resumen = { rondasSuperadas: 3, rondaAlcanzada: 4, puntosAcumulados: 17_550, avalanchaMax: 23 };
   const enPartida = (ronda: number, rondaInicial = 1) => ({
     modo: 'partida' as const,
-    partida: { semilla: 1, ronda, rondas: 8, fase: 'jugando' as const, poderes: [] },
+    partida: { semilla: 1, ronda, rondas: 5, fase: 'jugando' as const, poderes: [] },
     resumen: { ...resumen, rondaAlcanzada: ronda, rondasSuperadas: ronda - rondaInicial },
-    sesion: 'Sesión: 2 partidas · mejor ronda 5 de 8',
+    sesion: 'Sesión: 2 partidas · mejor ronda 5 de 5',
   });
 
   it('práctica, ronda ganada: título, puntos sobre la meta, tiradas usadas, sesión y «Otra ronda»', () => {
@@ -220,28 +220,28 @@ describe('describirFinDeRonda', () => {
     expect(describirFinDeRonda({ ...estado(), fase: 'ganada', puntos: 5_000, tiradasRestantes: 1 }, enPartida(3))).toEqual({
       titulo: 'RONDA 3 GANADA',
       exito: true,
-      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', 'Siguiente: ronda 4 de 8 · 6×6 · meta 23,5', 'Elige un poder para el resto de la partida:'],
+      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', 'Siguiente: ronda 4 de 5 · 6×6 · meta 77', 'Elige un poder para el resto de la partida:'],
       boton: 'Siguiente ronda (6×6)',
     });
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7])('partida, ronda %i ganada: el botón y la línea anuncian el lado y la meta de la siguiente', (ronda) => {
+  it.each([1, 2, 3, 4])('partida, ronda %i ganada: el botón y la línea anuncian el lado y la meta de la siguiente', (ronda) => {
     const siguiente = CURVA_PARTIDA.rondas[ronda];
     const t = describirFinDeRonda({ ...estado(), fase: 'ganada' }, enPartida(ronda));
     expect(t?.boton).toBe(`Siguiente ronda (${siguiente?.lado}×${siguiente?.lado})`);
-    expect(t?.lineas[2]).toBe(`Siguiente: ronda ${ronda + 1} de 8 · ${siguiente?.lado}×${siguiente?.lado} · meta ${formatearPuntos(siguiente?.meta ?? 0)}`);
+    expect(t?.lineas[2]).toBe(`Siguiente: ronda ${ronda + 1} de 5 · ${siguiente?.lado}×${siguiente?.lado} · meta ${formatearPuntos(siguiente?.meta ?? 0)}`);
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('partida perdida en la ronda %i: resumen y «Nueva partida», nunca «Siguiente ronda»', (ronda) => {
+  it.each([1, 2, 3, 4, 5])('partida perdida en la ronda %i: resumen y «Nueva partida», nunca «Siguiente ronda»', (ronda) => {
     const t = describirFinDeRonda({ ...estado(), fase: 'perdida', puntos: 4_007 }, enPartida(ronda));
     expect(t?.titulo).toBe('PARTIDA PERDIDA');
     expect(t?.exito).toBe(false);
     expect(t?.boton).toBe('Nueva partida (Enter)');
     expect(t?.lineas).toEqual([
-      `Ronda ${ronda} de 8: 40,07 / 50`,
-      `Rondas superadas: ${ronda - 1} de 8`,
+      `Ronda ${ronda} de 5: 40,07 / 50`,
+      `Rondas superadas: ${ronda - 1} de 5`,
       'Puntos acumulados: 175,5 · mayor avalancha: 23 derrumbes',
-      'Sesión: 2 partidas · mejor ronda 5 de 8',
+      'Sesión: 2 partidas · mejor ronda 5 de 5',
     ]);
   });
 
@@ -250,7 +250,7 @@ describe('describirFinDeRonda', () => {
     expect(t?.titulo).toBe('PARTIDA GANADA');
     expect(t?.exito).toBe(true);
     expect(t?.boton).toBe('Nueva partida (Enter)');
-    expect(t?.lineas[1]).toBe('Rondas superadas: 7 de 8');
+    expect(t?.lineas[1]).toBe('Rondas superadas: 7 de 5');
   });
 
   it('el resumen usa el singular con un solo derrumbe', () => {

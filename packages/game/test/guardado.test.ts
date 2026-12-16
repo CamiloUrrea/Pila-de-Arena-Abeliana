@@ -246,7 +246,7 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
 
     const b = juegoSobre(almacen, { tipo: 'partida', ronda: 1 }, 1);
     expect(b.ofertas).toEqual([
-      { ronda: 1, rondas: 8, lado: 3, puntos: t.despues.puntos, meta: t.despues.config.meta, tiradasRestantes: 4, tiradas: 5 },
+      { ronda: 1, rondas: 5, lado: 3, puntos: t.despues.puntos, meta: t.despues.config.meta, tiradasRestantes: 4, tiradas: 5 },
     ]);
     // La escena muestra la ronda guardada debajo del panel; la ayuda de la primera visita no se abre encima.
     expect(b.rondas.at(-1)?.ui.estado).toEqual(t.despues);
@@ -267,7 +267,7 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
     b.juego.alRetomar('nueva');
     expect(almacen.datos[CLAVE_PARTIDA]).toBeUndefined();
     expect(b.semillasUrl).toEqual([4242]);
-    expect(b.juego.actual().partida).toEqual({ semilla: 4242, ronda: 1, rondas: 8, fase: 'jugando', poderes: [] });
+    expect(b.juego.actual().partida).toEqual({ semilla: 4242, ronda: 1, rondas: 5, fase: 'jugando', poderes: [] });
     expect(b.rondas).toHaveLength(2);
   });
 
@@ -286,7 +286,7 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
     a.juego.alConfirmar(t.eventos, { ...t.despues, fase: 'ganada', puntos: t.despues.config.meta });
     const b = juegoSobre(almacen);
     expect(b.ofertas).toMatchObject([{ ronda: 1, lado: 3, puntos: t.despues.config.meta }]);
-    expect(b.juego.actual().partida).toEqual({ semilla: SEMILLA, ronda: 1, rondas: 8, fase: 'rondaGanada', poderes: [] });
+    expect(b.juego.actual().partida).toEqual({ semilla: SEMILLA, ronda: 1, rondas: 5, fase: 'rondaGanada', poderes: [] });
   });
 
   it('el modo práctica no guarda nada ni ofrece nada', () => {

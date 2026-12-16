@@ -1,6 +1,6 @@
 // Flujo puro de una partida: en qué ronda va, qué pasa al ganar o perder cada una y el resumen final. El número de
 // rondas, el lado y la configuración de cada ronda se leen de la curva del núcleo (`CURVA_PARTIDA`); nada aquí supone
-// 8 rondas. La partida vive en memoria: no se guarda.
+// un número fijo de rondas. La partida vive en memoria: no se guarda.
 import { CURVA_PARTIDA, IDS_PODER, aplicarPoderes, barajar, configDeRonda, derivarFlujo } from '@pila/core';
 import type { Config, CurvaPartida, ErrorConfig, ErrorCurva, IdPoder, Resultado } from '@pila/core';
 import type { RegistroRonda } from './registro.ts';

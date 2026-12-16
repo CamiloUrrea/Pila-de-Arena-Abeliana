@@ -16,7 +16,7 @@ pnpm --filter @pila/sim simular -- --bot ciclico --rondas 20000
 | `--desde <i>` | no | `0` | Índice global de la primera ronda del lote. |
 | `--salida <ruta>` | no | `resultados/<bot>-<semilla>-<desde>-<rondas>.jsonl` | Archivo de salida, relativo al directorio de trabajo. Se sobrescribe. Con `pnpm --filter` el directorio es `packages/sim`. |
 | `--poderes <a,b>` | no | — | Aplica esos poderes (`IDS_PODER` de `@pila/core`) sobre la configuración de la ronda, como en la partida, antes de `--config` y `--set`. Un poder desconocido es un error de uso. |
-| `--ronda <n>` | no | — | Parte de la configuración de la ronda `n` de la curva de la partida (`configDeRonda(n)` de `@pila/core`), en vez de `CONFIG_INICIAL`. Entero de 1 al número de rondas de la curva (8); fuera de rango es un error de uso. `--config` y `--set` se aplican después, sobre ella. |
+| `--ronda <n>` | no | — | Parte de la configuración de la ronda `n` de la curva de la partida (`configDeRonda(n)` de `@pila/core`), en vez de `CONFIG_INICIAL`. Entero de 1 al número de rondas de la curva (5); fuera de rango es un error de uso. `--config` y `--set` se aplican después, sobre ella. |
 | `--config <archivo.json>` | no | — | Anulaciones parciales de la configuración. Se fusionan en profundidad en `siembra` y `mazo` (por ejemplo `{"siembra":{"max":3}}` cambia solo el máximo). |
 | `--set campo=valor` | no | — | Repetible. Cambia un campo numérico de primer nivel: `lado`, `umbral`, `tiradas`, `tamanoMano`, `meta`, `multiplicadorPorOleada` o `topeOleadas`. Se aplica después de `--config`. |
 
@@ -229,9 +229,11 @@ Las metas de las rondas 2 y 3 son provisionales y no suben con el lado: con mano
 
 Desde T3.7 estas tres configuraciones son las rondas 1 a 3 de la curva de la partida (`CURVA_PARTIDA`, en el núcleo), y se reproducen igual con `--ronda 1`, `--ronda 2` y `--ronda 3`. La prueba `packages/sim/test/calibracion.test.ts` comprueba que la curva coincide exactamente con ellas, para que haya una sola fuente de verdad.
 
-## Curva de la partida (T3.7)
+## Curva de la partida (T3.7, sustituida)
 
-La partida del MVP tiene 8 rondas con rejilla creciente: lados 3, 4, 5, 6, 6, 6, 6 y 6. La rejilla crece con cada victoria hasta 6×6 en la ronda 4 y ahí se queda; desde entonces el reto sube por la meta. Es contenido de balance, no una regla del núcleo: vive en `packages/core/src/data/curva.ts` (`CURVA_PARTIDA` y `configDeRonda`, ver [`api-nucleo.md`](api-nucleo.md)) y no en la especificación. En todas las rondas la mano (5 granos), las tiradas (5), la siembra (0 a 2), el mazo (20/6/4) y el multiplicador (50) son los de `CONFIG_INICIAL`; solo cambian el lado y la meta. La prueba `packages/core/test/curva.test.ts` protege los valores (no las tasas): si cambian, debe ser con una nueva corrida del simulador y esta tabla.
+> Histórico: desde la adaptación a móvil la curva tiene 5 rondas calibradas con poderes (ver «Curva de la partida con poderes», al final). Lo que sigue describe la curva de 8 rondas sin poderes de T3.7.
+
+La partida del MVP tenía 8 rondas con rejilla creciente: lados 3, 4, 5, 6, 6, 6, 6 y 6. La rejilla crece con cada victoria hasta 6×6 en la ronda 4 y ahí se queda; desde entonces el reto sube por la meta. Es contenido de balance, no una regla del núcleo: vive en `packages/core/src/data/curva.ts` (`CURVA_PARTIDA` y `configDeRonda`, ver [`api-nucleo.md`](api-nucleo.md)) y no en la especificación. En todas las rondas la mano (5 granos), las tiradas (5), la siembra (0 a 2), el mazo (20/6/4) y el multiplicador (50) son los de `CONFIG_INICIAL`; solo cambian el lado y la meta. La prueba `packages/core/test/curva.test.ts` protege los valores (no las tasas): si cambian, debe ser con una nueva corrida del simulador y esta tabla.
 
 ### Criterio de calibración
 
@@ -286,7 +288,7 @@ Los poderes son datos del núcleo (`PODERES`, en `packages/core/src/data/poderes
 
 ### Efecto de cada poder, solo
 
-Tasa de victoria con un solo poder, 20000 rondas por bot, semilla inicial 1, `simular --ronda n --poderes <id>` sobre la curva de 8 rondas (rondas 1, 3 y 5: 3×3, 5×5 y 6×6).
+Tasa de victoria con un solo poder, 20000 rondas por bot, semilla inicial 1, `simular --ronda n --poderes <id>` sobre la curva de 8 rondas de T3.7 (rondas 1, 3 y 5: 3×3, 5×5 y 6×6), antes de cambiarla.
 
 | Ronda | Poder | Aleatorio | Avaro | Cargador | Borde |
 | --- | --- | --- | --- | --- | --- |
@@ -316,3 +318,28 @@ Para reproducir una fila, con `<bot>`, `<n>` y `<id>`:
 ```sh
 pnpm --filter @pila/sim simular -- --bot <bot> --rondas 20000 --semilla 1 --ronda <n> --poderes <id>
 ```
+
+## Curva de la partida con poderes
+
+Para móvil, la partida es corta: **5 rondas** con lados 3, 4, 5, 6 y 6, y un poder nuevo al ganar cada una de las 4 primeras. La ronda 1 es `CONFIG_INICIAL` (meta 50 puntos, T2.5). La meta de cada ronda siguiente se calibra con `curva-poderes`:
+
+- En la ronda n el jugador lleva n − 1 poderes distintos. Como la oferta es al azar, se simulan **todas las combinaciones** de n − 1 poderes del catálogo, con las mismas rondas cada una, y se juntan sus potenciales (puntos con meta inalcanzable; ver «Propiedad del potencial»).
+- La meta es el múltiplo de 50 centésimas con el que la **media** de avaro, borde y cargador queda más cerca del objetivo: 70, 60, 50 y 40 % en las rondas 2 a 5. Se usa la media, y no el bot más fuerte como en T3.7, porque con el más fuerte solo el cargador ganaba (en la ronda 3, 70 % frente a 4 % del borde): una sola estrategia marcaba la dificultad.
+
+| Ronda | Lado | Poderes | Combinaciones | Meta (centésimas) | Avaro | Borde | Cargador | Cíclico | Aleatorio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 3 | 0 | 1 | 5000 | 65,40 % | 40,77 % | 68,30 % | 49,37 % | 50,40 % |
+| 2 | 4 | 1 | 5 | 5200 | 66,01 % | 51,16 % | 94,15 % | 72,02 % | 67,11 % |
+| 3 | 5 | 2 | 10 | 6300 | 52,39 % | 40,15 % | 88,98 % | 44,25 % | 46,34 % |
+| 4 | 6 | 3 | 10 | 7700 | 43,59 % | 32,88 % | 72,06 % | 28,34 % | 24,22 % |
+| 5 | 6 | 4 | 5 | 10100 | 28,23 % | 16,43 % | 75,88 % | 25,49 % | 23,93 % |
+
+3000 rondas por combinación y bot, semilla inicial 1. El cargador sigue siendo el más fuerte, pero las demás estrategias ganan a menudo y el aleatorio no baja del 24 %: para un público de móvil, perder casi siempre sin una estrategia concreta sería frustrante. Las metas crecen con los poderes: sin ellos, la ronda 5 (101 puntos en 6×6) sería casi imposible.
+
+Para reproducirla (unos 10 minutos; no entra en `pnpm check`):
+
+```sh
+pnpm --filter @pila/sim curva-poderes -- --rondas 3000 --semilla 1
+```
+
+Opciones: `--lados` (por defecto `3,4,5,6,6`), `--objetivos` (`0.6,0.7,0.6,0.5,0.4`; el de la ronda 1 no se usa, porque conserva la meta de `CONFIG_INICIAL`), `--criterio` (`media` o `fuerte`) y `--bots` (los que deciden la meta; por defecto `avaro,borde,cargador`).

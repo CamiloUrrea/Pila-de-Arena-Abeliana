@@ -43,16 +43,10 @@ describe('calibración de la ronda 1 con CONFIG_INICIAL (4000 rondas, semilla in
 });
 
 // La curva de la partida (`CURVA_PARTIDA`, en el núcleo) es la única fuente de las configuraciones de cada ronda: el
-// simulador las toma de ella con `--ronda`. Sus rondas 1 a 3 deben ser exactamente las de la puerta de H2 (T2.5), tal
-// como se calibraron y documentaron en docs/simulador.md.
-describe('la curva de la partida coincide con las configuraciones de la puerta de H2', () => {
-  const PUERTA_H2 = [
-    CONFIG_INICIAL,
-    { ...CONFIG_INICIAL, lado: 4, meta: 4650 },
-    { ...CONFIG_INICIAL, lado: 5, meta: 4250 },
-  ];
-
-  it.each([1, 2, 3])('la ronda %i de la curva es la configuración provisional de H2', (n) => {
-    expect(configDeRonda(n)).toEqual({ ok: true, valor: PUERTA_H2[n - 1] });
+// simulador las toma de ella con `--ronda`. Su ronda 1 debe ser exactamente la de T2.5 (`CONFIG_INICIAL`); las demás
+// se calibran con poderes (docs/simulador.md, «Curva de la partida con poderes»).
+describe('la curva de la partida empieza por la ronda calibrada en T2.5', () => {
+  it('la ronda 1 de la curva es CONFIG_INICIAL', () => {
+    expect(configDeRonda(1)).toEqual({ ok: true, valor: CONFIG_INICIAL });
   });
 });

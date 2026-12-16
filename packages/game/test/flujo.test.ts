@@ -11,7 +11,7 @@ function estadoEn(fase: Fase): Estado {
   return { ...r.valor.estado, fase };
 }
 
-const partidaEn = (ronda: number, fase: FasePartida = 'jugando'): EstadoPartida => ({ semilla: 7, ronda, rondas: 8, fase, poderes: [] });
+const partidaEn = (ronda: number, fase: FasePartida = 'jugando'): EstadoPartida => ({ semilla: 7, ronda, rondas: 5, fase, poderes: [] });
 
 describe('faseDeFlujo', () => {
   it.each<Fase>(['colocando', 'ganada', 'perdida'])('con una cascada en curso es animando, aunque la ronda esté en %s', (fase) => {
@@ -28,18 +28,18 @@ describe('faseDeFlujo', () => {
     expect(faseDeFlujo({ animando: false, estado: estadoEn(fase), partida: null })).toBe(esperada);
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('en una partida, ronda %i: colocando es jugando y perder es partidaPerdida', (ronda) => {
+  it.each([1, 2, 3, 4, 5])('en una partida, ronda %i: colocando es jugando y perder es partidaPerdida', (ronda) => {
     expect(faseDeFlujo({ animando: false, estado: estadoEn('colocando'), partida: partidaEn(ronda) })).toBe('jugando');
     expect(faseDeFlujo({ animando: false, estado: estadoEn('perdida'), partida: partidaEn(ronda) })).toBe('partidaPerdida');
     expect(faseDeFlujo({ animando: false, estado: estadoEn('perdida'), partida: partidaEn(ronda, 'perdida') })).toBe('partidaPerdida');
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7])('ganar la ronda %i de 8 es rondaGanada', (ronda) => {
+  it.each([1, 2, 3, 4])('ganar la ronda %i de 5 es rondaGanada', (ronda) => {
     expect(faseDeFlujo({ animando: false, estado: estadoEn('ganada'), partida: partidaEn(ronda) })).toBe('rondaGanada');
     expect(faseDeFlujo({ animando: false, estado: estadoEn('ganada'), partida: partidaEn(ronda, 'rondaGanada') })).toBe('rondaGanada');
   });
 
-  it('ganar la ronda 8 de 8 es partidaGanada', () => {
+  it('ganar la ronda 8 de 5 es partidaGanada', () => {
     expect(faseDeFlujo({ animando: false, estado: estadoEn('ganada'), partida: partidaEn(8) })).toBe('partidaGanada');
     expect(faseDeFlujo({ animando: false, estado: estadoEn('ganada'), partida: partidaEn(8, 'ganada') })).toBe('partidaGanada');
   });
