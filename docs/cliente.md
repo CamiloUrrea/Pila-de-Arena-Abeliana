@@ -459,3 +459,14 @@ del cuadro de la cascada: el cuadro lleva `golpes`, los derrumbes de cada celda 
 baja y el bicho cae en mitad de la cascada. El render los dibuja en una capa propia que tiembla con el tablero; los de
 la fila de abajo a punto de escapar laten en rojo. La banda superior muestra «Horda d / total» en el medidor y las
 vidas como corazones. Al ganar una ronda se ofrecen `PODERES_AVALANCHA` (Corazón, Mano grande, Pólvora y Plomo).
+
+## Sonido, vibración y marcha (2026-12)
+
+- Tras la cascada, la **marcha** (`Cascada.marcha`, `CASCADA.marchaMs`): los bichos bajan con un saltito, los nuevos
+  entran desde arriba y los que escapan caen por abajo desvaneciéndose (`describirMarcha` en `enemigos.ts`). La celda a
+  la que entra un bicho se vacía en `marcha.aplanadoEn`, y el último cuadro es exactamente la rejilla del estado nuevo.
+- `partitura.ts` (pura) dice qué suena y vibra y cuándo, en el reloj de la cascada: una nota por derrumbe que sube por
+  una escala pentatónica con la oleada (con 35 ms de separación mínima), golpe y caída de los bichos, marcha, llegada y
+  escape. `sonido.ts` la sintetiza con Web Audio (sin archivos) y vibra con `navigator.vibrate`.
+- Botón ♪ junto al ritmo (o tecla M) para silenciar; se recuerda en `localStorage` (`pila.sonido`). `?sonido=0` arranca
+  en silencio.

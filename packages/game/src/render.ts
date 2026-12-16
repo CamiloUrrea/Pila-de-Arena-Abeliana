@@ -19,6 +19,7 @@ import {
   botonConfirmarEn,
   botonDeshacerEn,
   botonAyudaEn,
+  botonSonidoEn,
   botonContinuarEn,
   botonReanudarEn,
   botonRepetirEn,
@@ -70,6 +71,8 @@ import type { Indicadores } from './indicadores.ts';
 import { CASCADA, LADO_MAXIMO } from './parametros.ts';
 import { cadenaDe, estallidoDe } from './estallido.ts';
 import { describirEnemigos, describirMarcha } from './enemigos.ts';
+import { partitura, senalesEntre } from './partitura.ts';
+import type { Senal } from './partitura.ts';
 import type { EnemigoDescrito } from './enemigos.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
@@ -145,6 +148,12 @@ export type OpcionesEscena = {
   readonly alFinRepeticion?: () => void;
   /** Se llama cuando la persona abre la ayuda (tecla o botón); la apertura automática no la avisa. */
   readonly alAbrirAyuda?: () => void;
+  /** Cada señal de la partitura de la cascada en curso, en su instante (para el sonido y la vibración). */
+  readonly alSenal?: (s: Senal) => void;
+  /** Se llama al colocar un grano. */
+  readonly alColocar?: () => void;
+  /** El sonido: si está silenciado y cómo alternarlo (botón del sonido). Sin esta opción no hay botón. */
+  readonly sonido?: { readonly silenciado: () => boolean; readonly alternar: () => void };
 };
 
 /** Resumen de una partida sin registros, por si el fin se dibuja antes de que llegue el de verdad. */
@@ -159,6 +168,9 @@ type Animacion = {
   readonly repeticion: boolean;
   /** La cascada de esta tirada como «última cascada», para poder repetirla cuando termine (`null` si no explotó nada). */
   readonly candidata: UltimaCascada | null;
+  /** Sonidos y vibraciones de la cascada, y el instante de la cascada hasta el que ya sonaron. */
+  readonly partitura: readonly Senal[];
+  readonly sonadoHasta: number;
 };
 
 const manoCompleta = (estado: Estado): boolean => estado.mano.length > 0 && estado.mano.every((g) => g.celda !== null);
@@ -431,7 +443,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const dibujarAyuda = (): void => {
     if (ui === undefined) return;
     const ventana = { ancho: app.screen.width, alto: app.screen.height };
-    capaAyuda.addChild(dibujarBoton(disponerIndicadores(ventana).ayuda, TEXTOS.botonAyuda, TEMA.ayuda.boton));
+    const disp = disponerIndicadores(ventana);
+    capaAyuda.addChild(dibujarBoton(disp.ayuda, TEXTOS.botonAyuda, TEMA.ayuda.boton));
+    if (opciones.sonido !== undefined) capaAyuda.addChild(dibujarBotonSonido(disp.sonido, opciones.sonido.silenciado()));
     if (!ayudaAbierta) return;
     const textos = describirAyuda(ui.estado.config, entrada);
     capaAyuda.addChild(dibujarPanelAyuda(disponerAyuda(ventana, textos), textos));
@@ -457,6 +471,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Aplica un paso del controlador: un error se muestra como mensaje; si no, cambia el estado. Siempre redibuja. */
   const ejecutar = (paso: Resultado<PasoInterfaz, ErrorControlador>): void => {
     if (paso.ok) {
+      if (ui !== undefined && paso.valor.ui.estado.ordenColocacion.length > ui.estado.ordenColocacion.length) opciones.alColocar?.();
       ui = paso.valor.ui;
       mensaje = null;
     } else {
@@ -514,7 +529,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     opciones.alRepetir?.();
     // Mientras dura se muestra lo de antes de confirmar; al acabar, `final` devuelve el estado real tal cual.
     ui = r.valor.antes;
-    animacion = { rep: r.valor.rep, final: terminarRepeticion(r.valor), repeticion: true, candidata: null };
+    animacion = { rep: r.valor.rep, final: terminarRepeticion(r.valor), repeticion: true, candidata: null, partitura: partitura(r.valor.rep.cascada), sonadoHasta: -1 };
     mensaje = null;
     celdaRaton = null;
     acelerando = false;
@@ -544,7 +559,15 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       dibujar();
       return;
     }
-    animacion = { rep: crearReproductor(cascada.valor), final: paso.valor.ui, repeticion: false, candidata: ultimaCascada(actual, eventos) };
+    const bichos = (estadoAntes.avalancha?.enemigos ?? []).map((e) => ({ x: e.x, y: e.y, vida: e.vida }));
+    animacion = {
+      rep: crearReproductor(cascada.valor),
+      final: paso.valor.ui,
+      repeticion: false,
+      candidata: ultimaCascada(actual, eventos),
+      partitura: partitura(cascada.valor, bichos),
+      sonadoHasta: -1,
+    };
     mensaje = null;
     celdaRaton = null;
     if (terminado(animacion.rep)) terminarAnimacion();
@@ -575,6 +598,10 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerandoAhora());
     if (animacion !== null && !ayudaAbierta) {
       animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmoReloj) };
+      // Suena lo que tocaba entre el cuadro anterior y este.
+      const ahora = cuadroActual(animacion.rep).tMs;
+      for (const senal of senalesEntre(animacion.partitura, animacion.sonadoHasta, ahora)) opciones.alSenal?.(senal);
+      animacion = { ...animacion, sonadoHasta: ahora };
       if (terminado(animacion.rep)) terminarAnimacion();
     }
     // El relleno del medidor se acerca a su objetivo al ritmo de la animación.
@@ -683,6 +710,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   // atiende `pointertap`, como un clic.
   app.stage.on('pointerdown', (e: FederatedPointerEvent) => {
     toqueConsumido = false;
+    // El botón del sonido responde siempre, sin empezar ningún gesto.
+    if (opciones.sonido !== undefined && indicadores !== undefined && botonSonidoEn({ x: e.global.x, y: e.global.y }, indicadores)) {
+      opciones.sonido.alternar();
+      toqueConsumido = true;
+      dibujar();
+      return;
+    }
     const tactil = e.pointerType !== 'mouse';
     const nueva: Entrada = tactil ? 'tactil' : 'teclado';
     if (nueva !== entrada) {
@@ -1268,6 +1302,18 @@ function dibujarCuadro(d: Disposicion, cuadro: Cuadro): Container {
   contenedor.addChild(dibujarEstallidos(d, cuadro));
   const cadena = dibujarCadena(d, cuadro);
   if (cadena !== null) contenedor.addChild(cadena);
+  return contenedor;
+}
+
+/** Botón cuadrado del sonido: una nota musical, tachada si está silenciado. */
+function dibujarBotonSonido(r: Rect, silenciado: boolean): Container {
+  const contenedor = dibujarBoton(r, '♪', TEMA.ayuda.boton);
+  if (silenciado) {
+    const m = r.ancho * 0.22;
+    contenedor.addChild(
+      new Graphics().moveTo(r.x + m, r.y + r.alto - m).lineTo(r.x + r.ancho - m, r.y + m).stroke({ width: Math.max(2, r.ancho * 0.08), color: TEMA.enemigos.peligro }),
+    );
+  }
   return contenedor;
 }
 

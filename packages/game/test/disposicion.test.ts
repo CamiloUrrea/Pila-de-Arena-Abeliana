@@ -490,3 +490,15 @@ describe('paneles', () => {
     for (const r of [reanudar.titulo, ...reanudar.lineas, reanudar.continuar, reanudar.nueva]) expect(finito(r)).toBe(true);
   });
 });
+
+describe('botón del sonido', () => {
+  const solapan = (a: { x: number; y: number; ancho: number; alto: number }, b: typeof a): boolean =>
+    a.x < b.x + b.ancho && b.x < a.x + a.ancho && a.y < b.y + b.alto && b.y < a.y + a.alto;
+  it.each(VENTANAS)('ventana %i×%i: cuadrado, dentro de la ventana y sin tapar el ritmo, la ayuda ni la etiqueta', (ancho, alto) => {
+    const d = disponerIndicadores({ ancho, alto });
+    expect(d.sonido.ancho).toBe(d.sonido.alto);
+    expect(d.sonido.x).toBeGreaterThanOrEqual(0);
+    expect(d.sonido.x + d.sonido.ancho).toBeLessThanOrEqual(ancho);
+    for (const otro of [d.ritmo, d.ayuda, d.etiqueta]) expect(solapan(d.sonido, otro)).toBe(false);
+  });
+});

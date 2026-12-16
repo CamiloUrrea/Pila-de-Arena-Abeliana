@@ -127,6 +127,8 @@ export type DisposicionIndicadores = {
   readonly ritmo: Rect;
   /** Botón «?» de la ayuda, cuadrado. */
   readonly ayuda: Rect;
+  /** Botón del sonido (activar o silenciar), cuadrado, a la izquierda del ritmo. */
+  readonly sonido: Rect;
   /** La barra del medidor, su texto «P / M» a la derecha (fuera de la barra) y las fichas de tiradas. */
   readonly barra: Rect;
   readonly textoMedidor: Rect;
@@ -181,20 +183,23 @@ function esquema(ventana: Ventana, tema: Tema): Esquema {
   let semilla: Rect;
   let etiqueta: Rect;
   let ritmo: Rect;
+  let sonido: Rect;
   let yMedidor: number;
   if (m.orientacion === 'vertical') {
     // Debajo, la etiqueta de cadena y el botón del ritmo.
     semilla = { x: margen, y: yArriba, ancho: positivo(util - hueco - toque), alto: altoArriba };
     const yEnMedio = yArriba + altoArriba + hueco;
     ritmo = { x: ancho - margen - anchoRitmo, y: yEnMedio, ancho: anchoRitmo, alto: toque };
-    etiqueta = { x: margen, y: yEnMedio, ancho: positivo(util - hueco - anchoRitmo), alto: toque };
+    sonido = { x: ritmo.x - hueco - toque, y: yEnMedio, ancho: toque, alto: toque };
+    etiqueta = { x: margen, y: yEnMedio, ancho: positivo(util - 2 * hueco - anchoRitmo - toque), alto: toque };
     yMedidor = yEnMedio + toque + hueco;
   } else {
     // Todo en la misma fila: el texto, la etiqueta, el ritmo y el «?».
-    const resto = positivo(util - 3 * hueco - toque - anchoRitmo);
+    const resto = positivo(util - 4 * hueco - 2 * toque - anchoRitmo);
     semilla = { x: margen, y: yArriba, ancho: resto * 0.45, alto: altoArriba };
     etiqueta = { x: margen + resto * 0.45 + hueco, y: yArriba, ancho: resto * 0.55, alto: altoArriba };
     ritmo = { x: ayuda.x - hueco - anchoRitmo, y: ayuda.y, ancho: anchoRitmo, alto: toque };
+    sonido = { x: ritmo.x - hueco - toque, y: ayuda.y, ancho: toque, alto: toque };
     yMedidor = yArriba + altoArriba + hueco;
   }
   const altoMedidor = toque * p.altoMedidor;
@@ -231,7 +236,7 @@ function esquema(ventana: Ventana, tema: Tema): Esquema {
 
   return {
     medidas: m,
-    indicadores: { banda, semilla, etiqueta, ritmo, ayuda, barra, textoMedidor, tiradas, texto: m.texto },
+    indicadores: { banda, semilla, etiqueta, ritmo, sonido, ayuda, barra, textoMedidor, tiradas, texto: m.texto },
     zonaTablero,
     zonaMano,
     debajo,
@@ -626,6 +631,11 @@ export function disponerPantalla(
 /** Si `punto` cae dentro del botón «?» de la ayuda. */
 export function botonAyudaEn(punto: Punto, indicadores: DisposicionIndicadores): boolean {
   return contiene(indicadores.ayuda, punto);
+}
+
+/** Si `punto` cae dentro del botón del sonido. */
+export function botonSonidoEn(punto: Punto, indicadores: DisposicionIndicadores): boolean {
+  return contiene(indicadores.sonido, punto);
 }
 
 /** Si `punto` cae dentro del botón del ritmo. */

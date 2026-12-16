@@ -12,6 +12,7 @@ import { crearEscena } from './render.ts';
 import type { Escena } from './render.ts';
 import { TEMA } from './tema.ts';
 import { TEXTOS } from './textos.ts';
+import { crearSonido } from './sonido.ts';
 
 /** Muestra un error legible en lugar del juego. */
 function mostrarError(titulo: string, lineas: readonly string[]): void {
@@ -91,6 +92,28 @@ async function arrancar(): Promise<void> {
 
   const { ritmo, temblor } = parametros.valor;
   const j = juego.valor;
+  const sonido = crearSonido(window);
+  // «?sonido=0» lo silencia; el botón ♪ o la M lo activan o silencian, y la elección se recuerda.
+  const CLAVE_SONIDO = 'pila.sonido';
+  const leerSilencio = (): boolean => {
+    try {
+      return window.localStorage.getItem(CLAVE_SONIDO) === 'no';
+    } catch {
+      return false;
+    }
+  };
+  const alternarSonido = (): void => {
+    sonido.silenciar(!sonido.silenciado());
+    try {
+      window.localStorage.setItem(CLAVE_SONIDO, sonido.silenciado() ? 'no' : 'si');
+    } catch {
+      // Sin almacenamiento, la elección dura la sesión.
+    }
+  };
+  sonido.silenciar(new URLSearchParams(window.location.search).get('sonido') === '0' || leerSilencio());
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') alternarSonido();
+  });
   conectada.escena = await crearEscena(document.getElementById('juego') ?? document.body, {
     ritmo,
     // El temblor se apaga con ?temblor=0 o si el sistema pide reducir el movimiento.
@@ -100,7 +123,13 @@ async function arrancar(): Promise<void> {
     alConfirmar: j.alConfirmar,
     alRetomar: j.alRetomar,
     alDeshacer: j.alDeshacer,
-    alFinDeRonda: j.alFinDeRonda,
+    alFinDeRonda: (estado) => {
+      sonido.fin(estado.fase === 'ganada');
+      j.alFinDeRonda(estado);
+    },
+    alSenal: (senal) => sonido.tocar(senal),
+    alColocar: () => sonido.colocar(),
+    sonido: { silenciado: sonido.silenciado, alternar: alternarSonido },
     alContinuar: j.alContinuar,
     alCopiar: () => void j.alCopiar(),
     guiaActiva: j.guiaActiva,
