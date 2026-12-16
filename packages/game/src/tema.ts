@@ -134,6 +134,11 @@ export type Tema = {
     /** Estrella: número de puntas y radio interior como fracción del exterior. */
     readonly estrella: { readonly puntas: number; readonly radioInterior: number };
   };
+  /**
+   * Relleno que avanza sobre el botón Confirmar durante la cuenta atrás de la confirmación automática: color y opacidad
+   * (oscuro y translúcido, para que el texto del botón se siga leyendo).
+   */
+  readonly autoconfirmar: { readonly color: number; readonly alfa: number };
   /** Deshacer, el botón secundario. */
   readonly boton: { readonly activo: AspectoBoton; readonly desactivado: AspectoBoton };
   /** Confirmar, el botón primario. */
@@ -312,6 +317,7 @@ export const TEMA: Tema = {
     anillo: { color: 0xf5f0ff, grosor: 0.09 },
     estrella: { puntas: 5, radioInterior: 0.5 },
   },
+  autoconfirmar: { color: 0x0a0420, alfa: 0.3 },
   boton: {
     activo: { fondo: 0xf5f0ff, texto: 0x0a0420 },
     desactivado: { fondo: 0x22144d, texto: 0x6f6596 },

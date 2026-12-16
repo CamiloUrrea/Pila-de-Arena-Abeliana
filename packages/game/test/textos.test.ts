@@ -97,7 +97,7 @@ describe('describirGrano', () => {
 
   it('los textos fijos de la interfaz están en español', () => {
     expect(TEXTOS.deshacer).toBe('Deshacer');
-    expect(TEXTOS.manoCompleta).toBe('Mano completa: confirma la tirada');
+    expect(TEXTOS.manoCompleta).toBe('Mano completa: se confirma sola (o deshaz)');
     expect(TEXTOS.confirmar).toBe('Confirmar');
     expect(TEXTOS.resolviendo).toBe('Resolviendo…');
     expect(TEXTOS.resolviendoConPista('×4')).toBe('Resolviendo… · Mantén Espacio: ×4 · Intro o clic: saltar');

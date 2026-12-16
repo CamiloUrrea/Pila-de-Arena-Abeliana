@@ -23,7 +23,7 @@ export type Entrada = 'teclado' | 'tactil';
 export const TEXTOS = {
   deshacer: 'Deshacer',
   confirmar: 'Confirmar',
-  manoCompleta: 'Mano completa: confirma la tirada',
+  manoCompleta: 'Mano completa: se confirma sola (o deshaz)',
   resolviendo: 'Resolviendo…',
   /** Línea de información durante la cascada, con la pista de controles: «Resolviendo… · Mantén Espacio: ×4 · …». */
   resolviendoConPista: (factor: string, entrada: Entrada = 'teclado'): string =>
@@ -414,7 +414,7 @@ export function describirAyuda(config: Config, entrada: Entrada = 'teclado'): Te
   return {
     titulo: 'Cómo se juega',
     lineas: [
-      `Coloca los ${tamanoMano} granos de tu mano: elige uno y toca una celda. Con la mano completa, pulsa Confirmar.`,
+      `Arrastra los ${tamanoMano} granos de tu mano a las celdas; con la mano completa, la tirada se confirma sola.`,
       `Una celda con ${umbral} granos o más explota: da 1 grano a cada una de sus 4 vecinas (arriba, abajo, izquierda y derecha).`,
       `Los granos que caen fuera de la rejilla suman puntos: ${formatearPuntos(valorGranoFuera(1, m))} cada uno en la primera oleada.`,
       `Si una vecina llega a ${umbral}, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ${multiplicadores}…`,

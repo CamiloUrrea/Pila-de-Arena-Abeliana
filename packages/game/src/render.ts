@@ -48,6 +48,8 @@ import type {
   Rect,
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
+import { avanzarAutoconfirmacion, programarAutoconfirmacion, progresoAutoconfirmacion } from './autoconfirmar.ts';
+import type { Autoconfirmacion } from './autoconfirmar.ts';
 import { SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, fichaArrastrada, moverFicha, moverGesto, soltarGesto } from './gestos.ts';
 import type { Gesto } from './gestos.ts';
 import type { AccionTecla } from './entrada.ts';
@@ -188,11 +190,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaFin = new Container();
   /** La ficha que se arrastra desde la mano, por encima del tablero y de la mano. */
   const capaArrastre = new Container();
+  /** El relleno del botón Confirmar durante la cuenta atrás de la confirmación automática (se actualiza en cada cuadro). */
+  const barraAutoconfirmar = new Graphics();
   // El botón «?» y el panel de ayuda van por encima de todo; la narración, junto a la mano.
   const capaAyuda = new Container();
   const narracion = crearNarracion();
   const bandaSuperior = crearBandaSuperior();
-  app.stage.addChild(capaTablero, capaCargadas, capaMano, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
+  app.stage.addChild(capaTablero, capaCargadas, capaMano, barraAutoconfirmar, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
   const mostrarPopups = crearReservaPopups(capaPopups, MAXIMO_POPUPS);
@@ -202,6 +206,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   let mano: DisposicionMano | undefined;
   /** El lado de un toque en la disposición actual: la ficha arrastrada se dibuja esa altura por encima del dedo. */
   let toqueActual = 0;
+  /** La cuenta atrás de la confirmación automática (`autoconfirmar.ts`): empieza al completar la mano. */
+  let autoconfirmacion: Autoconfirmacion = null;
   /** Celda bajo el ratón, para la vista previa de la candidata; `null` fuera del tablero y con puntero táctil. */
   let celdaRaton: Punto | null = null;
   /** Mensaje de la última acción imposible; se borra con la siguiente acción. */
@@ -320,6 +326,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     indicadores = pantalla.indicadores;
     fin = pantalla.fin;
     const jugando = f === 'jugando';
+    // Con la mano completa mientras se juega, la tirada se confirma sola al vencer la cuenta; deshacer la cancela.
+    autoconfirmacion = programarAutoconfirmacion(jugando && manoCompleta(estado), autoconfirmacion);
     vaciar(capaCargadas);
     capaMano.addChild(dibujarMazo(pantalla.mazo, describirIndicadores(estado).mazo, mano.texto));
 
@@ -536,8 +544,23 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     }
     // El relleno del medidor se acerca a su objetivo al ritmo de la animación.
     medidor = suavizar(medidor, objetivoMedidor(), ticker.deltaMS * ritmoReloj, estiloMedidor.constanteMs);
+    // La cuenta atrás solo corre mientras se juega (no con la ayuda ni el panel de la partida guardada abiertos).
+    const auto = avanzarAutoconfirmacion(autoconfirmacion, ticker.deltaMS, fase() === 'jugando' && gesto.tipo === 'ninguno');
+    autoconfirmacion = auto.autoconfirmacion;
+    if (auto.confirmar) intentar('confirmar', intentarConfirmar);
+    dibujarBarraAutoconfirmar();
     dibujarCuadroActual();
   });
+
+  /** El relleno del botón Confirmar, de izquierda a derecha, según lo que va de la cuenta atrás. */
+  const dibujarBarraAutoconfirmar = (): void => {
+    barraAutoconfirmar.clear();
+    const progreso = progresoAutoconfirmacion(autoconfirmacion);
+    if (mano === undefined || progreso <= 0) return;
+    const r = mano.confirmar;
+    const { color, alfa } = TEMA.autoconfirmar;
+    barraAutoconfirmar.roundRect(r.x, r.y, r.ancho * progreso, r.alto, Math.min(TEMA.mano.radioBoton * r.alto, (r.ancho * progreso) / 2)).fill({ color, alpha: alfa });
+  };
 
   /** Ejecuta una acción de entrada si la fase la permite; si no, no hace nada. */
   const intentar = (accion: AccionFlujo, ejecutarAccion: (actual: EstadoInterfaz) => void): void => {

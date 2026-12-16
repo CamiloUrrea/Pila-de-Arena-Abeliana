@@ -18,7 +18,7 @@ describe('panel «Cómo se juega»', () => {
     expect(describirAyuda(CONFIG_INICIAL)).toEqual({
       titulo: 'Cómo se juega',
       lineas: [
-        'Coloca los 5 granos de tu mano: elige uno y toca una celda. Con la mano completa, pulsa Confirmar.',
+        'Arrastra los 5 granos de tu mano a las celdas; con la mano completa, la tirada se confirma sola.',
         'Una celda con 4 granos o más explota: da 1 grano a cada una de sus 4 vecinas (arriba, abajo, izquierda y derecha).',
         'Los granos que caen fuera de la rejilla suman puntos: 1 cada uno en la primera oleada.',
         'Si una vecina llega a 4, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ×1, ×1,5, ×2…',
@@ -42,7 +42,7 @@ describe('panel «Cómo se juega»', () => {
         (cambios) => {
           const config: Config = { ...CONFIG_INICIAL, ...cambios };
           const [mano, explota, puntos, cadena, meta] = describirAyuda(config).lineas;
-          expect(mano).toContain(`Coloca los ${cambios.tamanoMano} granos`);
+          expect(mano).toContain(`Arrastra los ${cambios.tamanoMano} granos`);
           expect(explota).toContain(`con ${cambios.umbral} granos o más`);
           expect(puntos).toContain(`${formatearPuntos(valorGranoFuera(1, cambios.multiplicadorPorOleada))} cada uno`);
           const m = (k: number) => `×${formatearPuntos(valorGranoFuera(k, cambios.multiplicadorPorOleada))}`;
