@@ -32,7 +32,7 @@ export { CURVA_PARTIDA, configDeRonda } from './data/curva.ts';
 export type { CurvaPartida, ErrorCurva } from './data/curva.ts';
 
 // Poderes de la partida: efectos sobre la configuración de cada ronda, como datos.
-export { IDS_PODER, PODERES, aplicarPoderes, esIdPoder } from './data/poderes.ts';
+export { IDS_PODER, PODERES, PODERES_AVALANCHA, aplicarPoderes, esIdPoder } from './data/poderes.ts';
 export type { CampoPoder, DefinicionPoder, EfectoPoder, IdPoder } from './data/poderes.ts';
 
 // Enemigos del modo Avalancha, como datos.

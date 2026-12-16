@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { CONFIG_INICIAL, CURVA_PARTIDA } from '@pila/core';
+import { CONFIG_INICIAL } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { Config } from '@pila/core';
 import { MODO_NORMAL, construirCascada, modoGuiado, muestrear, valorGranoFuera } from '../src/cascada.ts';
 import type { Cascada, PasoOleada } from '../src/cascada.ts';
@@ -55,8 +56,12 @@ describe('panel «Cómo se juega»', () => {
     );
   });
 
-  it.each(CURVA_PARTIDA.rondas.map((c, i) => [i + 1, c] as const))('ronda %i de la curva: la meta de la ayuda es la de la ronda', (_, config) => {
-    expect(describirAyuda(config).lineas[4]).toContain(`${formatearPuntos(config.meta)} puntos`);
+  it.each(CURVA_PARTIDA.rondas.map((c, i) => [i + 1, c] as const))('ronda %i de la curva: la ayuda dice las vidas de la ronda', (_, config) => {
+    expect(describirAyuda(config).lineas[0]).toContain(`${config.horda?.vidas ?? 0} vidas`);
+  });
+
+  it('sin horda (práctica clásica), la ayuda dice la meta', () => {
+    expect(describirAyuda(CONFIG_INICIAL).lineas[4]).toContain(`${formatearPuntos(CONFIG_INICIAL.meta)} puntos`);
   });
 });
 

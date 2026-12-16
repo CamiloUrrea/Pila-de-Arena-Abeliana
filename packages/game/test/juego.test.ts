@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG_INICIAL, CURVA_PARTIDA } from '@pila/core';
+import { CONFIG_INICIAL } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { Estado } from '@pila/core';
 import { CLAVE_REGISTRO } from '../src/almacenamiento.ts';
 import type { Almacen } from '../src/almacenamiento.ts';
@@ -90,21 +91,21 @@ const PARTIDA: Modo = { tipo: 'partida', ronda: 1 };
 const lado = (r: Ronda): number => r.ui.estado.config.lado;
 
 describe('regresión: «Siguiente ronda» tras ganar la ronda 1 (T3.7b)', () => {
-  it('ganar la ronda 1 y continuar pide a la escena la ronda 2: 4×4, su configuración de la curva y su semilla derivada', () => {
+  it('ganar la ronda 1 y continuar pide a la escena la ronda 2: 5×5, su configuración de la curva y su semilla derivada', () => {
     const b = banco(PARTIDA, 7);
-    expect(lado(b.ultima())).toBe(3);
+    expect(lado(b.ultima())).toBe(4);
     expect(b.terminar('ganada')).toBe('rondaGanada');
     expect(b.continuar()).toBe('siguienteRonda');
     const segunda = b.ultima();
     expect(b.rondas).toHaveLength(2);
-    expect(lado(segunda)).toBe(4);
+    expect(lado(segunda)).toBe(5);
     expect(segunda.ui.estado.config).toEqual(CURVA_PARTIDA.rondas[1]);
     expect(segunda.partida).toEqual({ semilla: 7, ronda: 2, rondas: 5, fase: 'jugando', poderes: [] });
     expect(b.juego.actual().semilla).toBe(semillaDeRonda(7, 2));
-    expect(segunda.ui.estado.celdas).toHaveLength(4);
+    expect(segunda.ui.estado.celdas).toHaveLength(5);
     // La siguiente ronda no cambia la semilla de la URL: es la misma partida.
     expect(b.semillasUrl).toEqual([]);
-    expect(b.sesiones.at(-1)?.banda).toBe('Partida 1 · Ronda 2/5 · 4×4 · mejor 1/5');
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 1 · Ronda 2/5 · 5×5 · mejor 1/5');
   });
 });
 
@@ -125,20 +126,20 @@ describe('partida completa', () => {
       if (r < 5) expect(b.continuar()).toBe('siguienteRonda');
     }
     expect(new Set(semillas).size).toBe(5);
-    expect(b.rondas.map(lado)).toEqual([3, 4, 5, 6, 6]);
+    expect(b.rondas.map(lado)).toEqual([4, 5, 5, 6, 6]);
     expect(b.juego.actual().partida?.fase).toBe('ganada');
     expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: 5, rondaAlcanzada: 5 });
 
-    // Nueva partida: desde la ronda 1, 3×3, con semilla nueva en la URL y la partida 2 en la banda.
+    // Nueva partida: desde la ronda 1, 4×4, con semilla nueva en la URL y la partida 2 en la banda.
     expect(b.continuar()).toBe('nuevaPartida');
     const nueva = b.ultima();
-    expect(lado(nueva)).toBe(3);
+    expect(lado(nueva)).toBe(4);
     expect(nueva.partida).toEqual({ semilla: 1001, ronda: 1, rondas: 5, fase: 'jugando', poderes: [] });
     expect(b.semillasUrl).toEqual([1001]);
-    expect(b.sesiones.at(-1)?.banda).toBe('Partida 2 · Ronda 1/5 · 3×3 · mejor 5/5');
+    expect(b.sesiones.at(-1)?.banda).toBe('Partida 2 · Ronda 1/5 · 4×4 · mejor 5/5');
   });
 
-  it.each([1, 2, 3, 4, 5])('perder la ronda %i termina la partida, no ofrece la siguiente y la nueva empieza en la 1 (3×3)', (k) => {
+  it.each([1, 2, 3, 4, 5])('perder la ronda %i termina la partida, no ofrece la siguiente y la nueva empieza en la 1 (4×4)', (k) => {
     const b = banco(PARTIDA, 99);
     for (let r = 1; r < k; r++) {
       b.terminar('ganada');
@@ -155,7 +156,7 @@ describe('partida completa', () => {
     expect(b.sesiones.at(-1)?.resumen).toMatchObject({ rondasSuperadas: k - 1, rondaAlcanzada: k });
 
     expect(b.continuar()).toBe('nuevaPartida');
-    expect(lado(b.ultima())).toBe(3);
+    expect(lado(b.ultima())).toBe(4);
     expect(b.ultima().partida).toMatchObject({ ronda: 1, fase: 'jugando' });
     expect(b.ultima().ui.estado.config).toEqual(CURVA_PARTIDA.rondas[0]);
   });
@@ -215,7 +216,7 @@ describe('registro de las rondas', () => {
       [1, 3, 'partida', 'perdida', true],
       [2, 1, 'partida', 'ganada', false],
     ]);
-    expect(registros.map((r) => r.lado)).toEqual([3, 4, 5, 3]);
+    expect(registros.map((r) => r.lado)).toEqual([4, 5, 5, 4]);
     expect(registros.map((r) => r.semilla)).toEqual([semillaDeRonda(3, 1), semillaDeRonda(3, 2), semillaDeRonda(3, 3), semillaDeRonda(1001, 1)]);
     expect(registros.map((r) => r.indice)).toEqual([1, 2, 3, 4]);
     expect(registros.every((r) => r.avalanchaMax === 3)).toBe(true);

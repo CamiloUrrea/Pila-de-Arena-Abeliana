@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { CONFIG_INICIAL, CURVA_PARTIDA, serializar, validarEstado } from '@pila/core';
+import { CONFIG_INICIAL, serializar, validarEstado } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { CurvaPartida } from '@pila/core';
 import {
   configDeRondaActual,
@@ -80,14 +81,14 @@ describe('transiciones', () => {
     expect(siguienteRonda(perdida)).toBe(perdida);
   });
 
-  it('una partida entera ganada recorre las 5 rondas con los lados 3, 4, 5, 6 y 6', () => {
+  it('una partida entera ganada recorre las 5 rondas con los lados 4, 5, 5, 6 y 6', () => {
     const estados = jugarResultados(partida(), Array<'ganada'>(5).fill('ganada'));
     expect(estados.map((e) => e.fase)).toEqual([...Array<string>(4).fill('rondaGanada'), 'ganada']);
     const lados = estados.map((e) => {
       const c = configDeRondaActual(e);
       return c.ok ? c.valor.lado : 0;
     });
-    expect(lados).toEqual([3, 4, 5, 6, 6]);
+    expect(lados).toEqual([4, 5, 5, 6, 6]);
   });
 
   it('fuera de su fase, terminar y seguir no cambian nada', () => {

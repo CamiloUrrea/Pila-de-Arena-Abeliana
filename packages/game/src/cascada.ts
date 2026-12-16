@@ -624,6 +624,8 @@ export type Cuadro = {
   readonly alertas: readonly (Coordenada & { readonly intensidad: number })[];
   /** Celdas en su pulso de impacto, con su avance entre 0 y 1 y la oleada `k` de su derrumbe. */
   readonly impactos: readonly Impacto[];
+  /** Veces que se ha derrumbado ya cada celda en la tirada, hasta este instante (solo las que tienen alguna). */
+  readonly golpes: readonly (Coordenada & { readonly veces: number })[];
   /** Celdas cuya carga mostrada alcanza el umbral, con la intensidad de su pulso entre 0 y 1. */
   readonly inestables: readonly (Coordenada & { readonly intensidad: number })[];
   /** Celdas que reciben granos, con el avance de su efecto de aparición entre 0 y 1. */
@@ -686,6 +688,7 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, para
       granosEnVuelo: [],
       alertas: [],
       impactos: [],
+      golpes: golpesHasta(cascada, t),
       inestables: [],
       adiciones: [],
       popups: [],
@@ -706,6 +709,7 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, para
     etiqueta: null,
     puntosTirada,
     temblor: temblorEn(cascada.temblores, t, parametros),
+    golpes: golpesHasta(cascada, t),
     narracion: cascada.narraciones.find((n) => n.inicio <= t && t < n.fin)?.texto ?? null,
     terminado: false,
   };
@@ -764,6 +768,22 @@ function muestrearPaso(cascada: Cascada, paso: Paso, t: number, base: Base, tema
     impactos,
     etiqueta: etiquetaDe(paso.k, cascada.multiplicadorPorOleada, (t - paso.inicio) / paso.duracion),
   };
+}
+
+/** Derrumbes de cada celda con inicio hasta `t`, por filas. */
+function golpesHasta(cascada: Cascada, t: number): (Coordenada & { readonly veces: number })[] {
+  const veces = new Map<string, Coordenada & { veces: number }>();
+  for (const paso of cascada.pasos) {
+    if (paso.tipo !== 'oleada' || paso.inicio > t) continue;
+    for (const d of paso.derrumbes) {
+      if (d.inicio > t) continue;
+      const clave = `${d.celda.x},${d.celda.y}`;
+      const previo = veces.get(clave);
+      if (previo === undefined) veces.set(clave, { x: d.celda.x, y: d.celda.y, veces: 1 });
+      else previo.veces++;
+    }
+  }
+  return [...veces.values()].sort((p, q) => p.y - q.y || p.x - q.x);
 }
 
 /** Posición y opacidad de un grano a un avance `u` de su vuelo; el que sale se desvanece en el último tramo. */

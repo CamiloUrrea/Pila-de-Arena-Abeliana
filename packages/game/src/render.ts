@@ -69,6 +69,8 @@ import {
 import type { Indicadores } from './indicadores.ts';
 import { CASCADA, LADO_MAXIMO } from './parametros.ts';
 import { cadenaDe, estallidoDe } from './estallido.ts';
+import { describirEnemigos } from './enemigos.ts';
+import type { EnemigoDescrito } from './enemigos.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
 import type { Reproductor } from './reproductor.ts';
@@ -189,6 +191,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   // medidor y las tiradas) son objetos persistentes que se actualizan en cada cuadro.
   const capaTablero = new Container();
   const capaCargadas = new Container();
+  const capaEnemigos = new Container();
   const capaMano = new Container();
   const capaPopups = new Container();
   const capaFin = new Container();
@@ -200,7 +203,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaAyuda = new Container();
   const narracion = crearNarracion();
   const bandaSuperior = crearBandaSuperior();
-  app.stage.addChild(capaTablero, capaCargadas, capaMano, barraAutoconfirmar, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
+  app.stage.addChild(capaTablero, capaCargadas, capaEnemigos, capaMano, barraAutoconfirmar, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
   const mostrarPopups = crearReservaPopups(capaPopups, MAXIMO_POPUPS);
@@ -268,11 +271,26 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Si la cascada va acelerada: con Espacio mantenido o con el dedo (o el botón del ratón) pulsado sobre ella. */
   const acelerandoAhora = (): boolean => acelerando || acelera(gesto);
 
-  /** Puntos que debe mostrar el medidor: durante una cascada suben al terminar cada oleada. */
+  /**
+   * Lo que debe mostrar el medidor: los puntos, que durante una cascada suben al terminar cada oleada; en el modo
+   * Avalancha, los enemigos derrotados, que suben en cuanto cae cada uno.
+   */
   const objetivoMedidor = (): number => {
     if (ui === undefined) return 0;
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
+    const derrotados = ui.estado.avalancha?.derrotados;
+    if (derrotados !== undefined) return derrotados + describirEnemigos(ui.estado, cuadro).filter((e) => e.caido).length;
     return puntosMostrados(ui.estado.puntos, cuadro, ui.estado.puntos);
+  };
+
+  /** Dibuja los enemigos del modo Avalancha del estado a la vista, con la cascada en curso; se mueven con el tablero. */
+  const dibujarEnemigosActuales = (): void => {
+    vaciar(capaEnemigos);
+    if (ui === undefined || tablero === undefined) return;
+    const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
+    const lista = describirEnemigos(ui.estado, cuadro);
+    if (lista.length > 0) capaEnemigos.addChild(dibujarEnemigos(tablero, lista, reloj));
+    capaEnemigos.position.copyFrom(capaTablero.position);
   };
 
   /**
@@ -543,6 +561,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   app.ticker.add((ticker: Ticker) => {
     reloj += ticker.deltaMS;
+    dibujarEnemigosActuales();
     const { cargada, medidor: estiloMedidor } = TEMA.indicadores;
     capaCargadas.alpha = cargada.alfaMinima + (cargada.alfaMaxima - cargada.alfaMinima) * intensidadPulso(reloj, cargada.periodoMs);
     // Mantener Espacio, o el dedo sobre la cascada, acelera su reloj (y el del medidor, para que la siga).
@@ -1053,8 +1072,15 @@ function crearBandaSuperior() {
     tiradas.clear();
     const llenas = fichasTiradas(info.tiradas);
     const { llena, vacia, grosorVacia } = estiloIndicadores.tiradas;
+    const corazones = info.tiradas.vidas === true;
     for (const [i, f] of disponerFichasTiradas(d.tiradas, llenas.length).entries()) {
       if (f.radio <= 0) continue;
+      if (corazones) {
+        corazon(tiradas, f.x, f.y, f.radio * 1.15);
+        if (llenas[i] === true) tiradas.fill(TEMA.enemigos.vida.llena);
+        else tiradas.stroke({ width: f.radio * grosorVacia, color: vacia });
+        continue;
+      }
       if (llenas[i] === true) tiradas.circle(f.x, f.y, f.radio).fill(llena);
       else {
         const w = f.radio * grosorVacia;
@@ -1236,6 +1262,68 @@ function dibujarCuadro(d: Disposicion, cuadro: Cuadro): Container {
   contenedor.addChild(dibujarEstallidos(d, cuadro));
   const cadena = dibujarCadena(d, cuadro);
   if (cadena !== null) contenedor.addChild(cadena);
+  return contenedor;
+}
+
+/** Traza un corazón centrado en `(x, y)` de radio aproximado `r` (sin rellenar). */
+function corazon(g: Graphics, x: number, y: number, r: number): void {
+  g.moveTo(x, y + r * 0.85)
+    .bezierCurveTo(x - r * 1.3, y - r * 0.1, x - r * 0.75, y - r * 1.05, x, y - r * 0.4)
+    .bezierCurveTo(x + r * 0.75, y - r * 1.05, x + r * 1.3, y - r * 0.1, x, y + r * 0.85)
+    .closePath();
+}
+
+/**
+ * Los enemigos del modo Avalancha: un cuerpo redondo del color de su tipo con dos ojos que miran hacia abajo y su
+ * vida en puntos. Al recibir un golpe destellan y se agitan; los de la fila de abajo a punto de escapar laten en rojo.
+ */
+function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number): Container {
+  const estilo = TEMA.enemigos;
+  const contenedor = new Container();
+  for (const e of enemigos) {
+    if (e.caido) continue;
+    const g = new Graphics();
+    const centro = aPixeles(d, e.x, e.y);
+    const radio = (d.celda * estilo.escala) / 2;
+    const agitar = e.golpe * radio * 0.18 * Math.sin(reloj / 18);
+    const cx = centro.x + agitar;
+    const cy = centro.y;
+    const r = radio * (1 + 0.12 * e.golpe);
+    const tipo = estilo.tipos[e.tipo];
+    if (e.peligro) {
+      const latido = intensidadPulso(reloj, estilo.periodoPeligroMs);
+      g.circle(cx, cy, r * 1.22).stroke({ width: Math.max(2, r * 0.16), color: estilo.peligro, alpha: 0.35 + 0.65 * latido });
+    }
+    // Cuerpo: la avispa, más pequeña y alargada; el caparazón, cuadrado redondeado.
+    if (e.tipo === 'caparazon') g.roundRect(cx - r, cy - r, 2 * r, 2 * r, r * 0.45);
+    else if (e.tipo === 'avispa') g.ellipse(cx, cy, r * 0.82, r);
+    else g.circle(cx, cy, r);
+    g.fill(tipo.cuerpo).stroke({ width: Math.max(2, r * 0.14), color: tipo.borde });
+    if (e.tipo === 'avispa') {
+      for (const dy of [-0.15, 0.25]) g.rect(cx - r * 0.75, cy + dy * r, r * 1.5, r * 0.14).fill({ color: tipo.borde, alpha: 0.8 });
+    }
+    // Ojos, mirando hacia abajo (hacia donde avanzan).
+    for (const lado of [-1, 1]) {
+      const ox = cx + lado * r * 0.36;
+      const oy = cy - r * 0.22;
+      g.circle(ox, oy, r * 0.24).fill(estilo.ojos.blanco);
+      g.circle(ox, oy + r * 0.09, r * 0.12).fill(estilo.ojos.pupila);
+    }
+    // Vida: un punto por cada vida del tipo, llenos los que quedan.
+    const n = e.vidaMaxima;
+    const paso = Math.min(r * 0.42, (1.6 * r) / Math.max(1, n));
+    const radioVida = Math.max(1.5, paso * 0.36);
+    for (let i = 0; i < n; i++) {
+      const vx = cx + (i - (n - 1) / 2) * paso;
+      g.circle(vx, cy + r * 0.45, radioVida).fill(i < e.vida ? estilo.vida.llena : estilo.vida.vacia);
+    }
+    if (e.golpe > 0) {
+      if (e.tipo === 'caparazon') g.roundRect(cx - r, cy - r, 2 * r, 2 * r, r * 0.45);
+      else g.circle(cx, cy, r);
+      g.fill({ color: estilo.golpe, alpha: 0.75 * e.golpe });
+    }
+    contenedor.addChild(g);
+  }
   return contenedor;
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CURVA_PARTIDA, aplicar, serializar } from '@pila/core';
+import { aplicar, serializar } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { Estado } from '@pila/core';
 import type { Almacen } from '../src/almacenamiento.ts';
 import { faseDeFlujo, interpretarAceptar, interpretarAyuda, interpretarEspacio, permitida } from '../src/flujo.ts';
@@ -47,14 +48,16 @@ const roto: Almacen = {
 const SEMILLA = 2026;
 const PARTIDA: EstadoPartida = { semilla: SEMILLA, ronda: 1, rondas: CURVA_PARTIDA.rondas.length, fase: 'jugando', poderes: [] };
 
-/** Las tiradas de una ronda 1 real de la partida `SEMILLA`, jugadas al azar (la ronda 1 es `CONFIG_INICIAL`, 3×3). */
-const tiradas = jugar(3, semillaDeRonda(SEMILLA, 1), 11, 3);
+/** Las tiradas de una ronda 1 real de la partida `SEMILLA`, jugadas al azar (la ronda 1 de la curva, 4×4). */
+const RONDA_1 = CURVA_PARTIDA.rondas[0] ?? CURVA_PARTIDA.rondas[1];
+const LADO_1 = RONDA_1?.lado ?? 0;
+const tiradas = jugar(LADO_1, semillaDeRonda(SEMILLA, 1), 11, 3, RONDA_1);
 
 /** Un guardado tras la tirada `i` (desde 0) de esa ronda. */
 function guardadoTras(i: number): PartidaGuardada {
   const t = tiradas[i];
   if (t === undefined) throw new Error('faltan tiradas');
-  const s = { ...seguimientoNuevo({ semilla: semillaDeRonda(SEMILLA, 1), lado: 3, inicioMs: 0 }), tiradas: i + 1 };
+  const s = { ...seguimientoNuevo({ semilla: semillaDeRonda(SEMILLA, 1), lado: LADO_1, inicioMs: 0 }), tiradas: i + 1 };
   return { partida: PARTIDA, estado: t.despues, seguimiento: seguimientoAGuardar(s, 5000) };
 }
 
@@ -246,7 +249,15 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
 
     const b = juegoSobre(almacen, { tipo: 'partida', ronda: 1 }, 1);
     expect(b.ofertas).toEqual([
-      { ronda: 1, rondas: 5, lado: 3, puntos: t.despues.puntos, meta: t.despues.config.meta, tiradasRestantes: 4, tiradas: 5 },
+      {
+        ronda: 1,
+        rondas: 5,
+        lado: LADO_1,
+        puntos: t.despues.puntos,
+        meta: t.despues.config.meta,
+        tiradasRestantes: t.despues.tiradasRestantes,
+        tiradas: t.despues.config.tiradas,
+      },
     ]);
     // La escena muestra la ronda guardada debajo del panel; la ayuda de la primera visita no se abre encima.
     expect(b.rondas.at(-1)?.ui.estado).toEqual(t.despues);
@@ -283,9 +294,14 @@ describe('el controlador guarda, ofrece y borra la partida', () => {
   it('ganar una ronda que no es la última guarda la partida; al retomar se vuelve a su fin, para elegir el poder', () => {
     const almacen = almacenFalso();
     const a = juegoSobre(almacen);
-    a.juego.alConfirmar(t.eventos, { ...t.despues, fase: 'ganada', puntos: t.despues.config.meta });
+    // Una ronda ganada coherente: la horda acabada.
+    const av = t.despues.avalancha;
+    if (av === undefined) throw new Error('la ronda 1 es de Avalancha');
+    const llegadas = t.despues.config.horda?.llegadas.length ?? 0;
+    const ganada = { ...t.despues, fase: 'ganada' as const, avalancha: { ...av, enemigos: [], pendientes: [], turno: llegadas } };
+    a.juego.alConfirmar(t.eventos, ganada);
     const b = juegoSobre(almacen);
-    expect(b.ofertas).toMatchObject([{ ronda: 1, lado: 3, puntos: t.despues.config.meta }]);
+    expect(b.ofertas).toMatchObject([{ ronda: 1, lado: LADO_1, puntos: ganada.puntos }]);
     expect(b.juego.actual().partida).toEqual({ semilla: SEMILLA, ronda: 1, rondas: 5, fase: 'rondaGanada', poderes: [] });
   });
 

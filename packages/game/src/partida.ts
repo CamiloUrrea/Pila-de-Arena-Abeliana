@@ -1,7 +1,7 @@
 // Flujo puro de una partida: en qué ronda va, qué pasa al ganar o perder cada una y el resumen final. El número de
-// rondas, el lado y la configuración de cada ronda se leen de la curva del núcleo (`CURVA_PARTIDA`); nada aquí supone
-// un número fijo de rondas. La partida vive en memoria: no se guarda.
-import { CURVA_PARTIDA, IDS_PODER, aplicarPoderes, barajar, configDeRonda, derivarFlujo } from '@pila/core';
+// rondas, el lado y la configuración de cada ronda se leen de la curva del núcleo (`CURVA_PARTIDA` por defecto, la
+// del modo Avalancha); nada aquí supone un número fijo de rondas. La partida vive en memoria: no se guarda.
+import { CURVA_AVALANCHA, IDS_PODER, PODERES_AVALANCHA, aplicarPoderes, barajar, configDeRonda, derivarFlujo } from '@pila/core';
 import type { Config, CurvaPartida, ErrorConfig, ErrorCurva, IdPoder, Resultado } from '@pila/core';
 import type { RegistroRonda } from './registro.ts';
 
@@ -22,6 +22,14 @@ export type EstadoPartida = {
   /** Poderes elegidos al ganar rondas, en orden; se aplican a la configuración de cada ronda siguiente. */
   readonly poderes: readonly IdPoder[];
 };
+
+/** La curva de la partida del juego: la del modo Avalancha. */
+export const CURVA_PARTIDA: CurvaPartida = CURVA_AVALANCHA;
+
+/** Los poderes que se ofrecen en la partida: los del modo Avalancha si la curva tiene horda, si no todos. */
+function poderesDe(curva: CurvaPartida): readonly IdPoder[] {
+  return curva.rondas.some((c) => c.horda !== undefined) ? PODERES_AVALANCHA : IDS_PODER;
+}
 
 /** Cuántos poderes se ofrecen al ganar una ronda (o menos, si quedan menos sin elegir). */
 export const PODERES_OFRECIDOS = 3;
@@ -59,9 +67,9 @@ export function configDeRondaActual(p: EstadoPartida, curva: CurvaPartida = CURV
  * tiene, barajados con un flujo derivado de la semilla de la partida y la ronda. Es determinista: la misma partida
  * ofrece siempre lo mismo, también al retomarla. Fuera de `rondaGanada` no se ofrece nada.
  */
-export function ofertaPoderes(p: EstadoPartida): readonly IdPoder[] {
+export function ofertaPoderes(p: EstadoPartida, curva: CurvaPartida = CURVA_PARTIDA): readonly IdPoder[] {
   if (p.fase !== 'rondaGanada') return [];
-  const libres = IDS_PODER.filter((id) => !p.poderes.includes(id));
+  const libres = poderesDe(curva).filter((id) => !p.poderes.includes(id));
   const [barajados] = barajar(libres, derivarFlujo(semillaDeRonda(p.semilla, OFFSET_OFERTA + p.ronda), 'mazo'));
   return barajados.slice(0, PODERES_OFRECIDOS);
 }

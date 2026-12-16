@@ -5,7 +5,7 @@ import type { Config, ErrorConfig, Resultado, TipoGrano } from '../tipos.ts';
 import { validarConfig } from '../validacion.ts';
 
 /** Identificadores de los poderes. */
-export type IdPoder = 'tiradaExtra' | 'manoGrande' | 'olaDorada' | 'polvora' | 'plomo';
+export type IdPoder = 'tiradaExtra' | 'manoGrande' | 'olaDorada' | 'polvora' | 'plomo' | 'corazon';
 
 /** Campos numéricos de primer nivel de la configuración que un poder puede subir. */
 export type CampoPoder = 'tiradas' | 'tamanoMano' | 'multiplicadorPorOleada';
@@ -17,7 +17,9 @@ export type EfectoPoder =
   /** Sube el mínimo de la siembra en `cantidad`, sin pasar de su máximo: la rejilla empieza más cargada. */
   | { readonly tipo: 'sumarSiembraMin'; readonly cantidad: number }
   /** Añade `cantidad` granos del tipo `grano` al mazo. */
-  | { readonly tipo: 'sumarMazo'; readonly grano: TipoGrano; readonly cantidad: number };
+  | { readonly tipo: 'sumarMazo'; readonly grano: TipoGrano; readonly cantidad: number }
+  /** Modo Avalancha: suma `cantidad` vidas a la horda; sin horda no hace nada. */
+  | { readonly tipo: 'sumarVidas'; readonly cantidad: number };
 
 /** Un poder como datos: su identificador y sus efectos, que se aplican en orden. */
 export type DefinicionPoder = { readonly id: IdPoder; readonly efectos: readonly EfectoPoder[] };
@@ -33,7 +35,14 @@ export const PODERES: readonly DefinicionPoder[] = [
   { id: 'olaDorada', efectos: [{ tipo: 'sumar', campo: 'multiplicadorPorOleada', cantidad: 25 }] },
   { id: 'polvora', efectos: [{ tipo: 'sumarMazo', grano: 'explosivo', cantidad: 3 }] },
   { id: 'plomo', efectos: [{ tipo: 'sumarMazo', grano: 'pesado', cantidad: 10 }] },
+  { id: 'corazon', efectos: [{ tipo: 'sumarVidas', cantidad: 1 }] },
 ];
+
+/**
+ * Los poderes que tienen sentido en el modo Avalancha, donde no hay meta ni falta de tiradas: más vida, mano más
+ * grande y más granos fuertes en el mazo.
+ */
+export const PODERES_AVALANCHA: readonly IdPoder[] = ['corazon', 'manoGrande', 'polvora', 'plomo'];
 
 /** Los identificadores del catálogo, en su orden canónico. */
 export const IDS_PODER: readonly IdPoder[] = PODERES.map((p) => p.id);
@@ -51,6 +60,8 @@ function aplicarEfecto(config: Config, efecto: EfectoPoder): Config {
       return { ...config, siembra: { ...config.siembra, min: Math.min(config.siembra.max, config.siembra.min + efecto.cantidad) } };
     case 'sumarMazo':
       return { ...config, mazo: { ...config.mazo, [efecto.grano]: config.mazo[efecto.grano] + efecto.cantidad } };
+    case 'sumarVidas':
+      return config.horda === undefined ? config : { ...config, horda: { ...config.horda, vidas: config.horda.vidas + efecto.cantidad } };
   }
 }
 

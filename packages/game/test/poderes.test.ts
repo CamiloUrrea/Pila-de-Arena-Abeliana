@@ -2,7 +2,8 @@
 // textos.
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { CURVA_PARTIDA, IDS_PODER, aplicarPoderes } from '@pila/core';
+import { IDS_PODER, PODERES_AVALANCHA, aplicarPoderes } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { IdPoder } from '@pila/core';
 import { PODERES_OFRECIDOS, configDeRondaActual, crearPartida, ofertaPoderes, siguienteRonda, terminarRonda } from '../src/partida.ts';
 import type { EstadoPartida } from '../src/partida.ts';
@@ -51,7 +52,7 @@ describe('oferta de poderes', () => {
           const oferta = ofertaPoderes(p);
           expect(new Set(oferta).size).toBe(oferta.length);
           for (const id of oferta) expect(p.poderes).not.toContain(id);
-          expect(oferta.length).toBe(Math.min(PODERES_OFRECIDOS, IDS_PODER.length - p.poderes.length));
+          expect(oferta.length).toBe(Math.min(PODERES_OFRECIDOS, PODERES_AVALANCHA.length - p.poderes.length));
           p = siguienteRonda(p, oferta[e] ?? null);
           expect(configDeRondaActual(p).ok).toBe(true);
         }
@@ -70,6 +71,7 @@ describe('textos de los poderes', () => {
       olaDorada: { nombre: 'Ola dorada', descripcion: 'Cada oleada de la cadena vale +0,25 más' },
       polvora: { nombre: 'Pólvora', descripcion: '+3 granos explosivos en el mazo' },
       plomo: { nombre: 'Plomo', descripcion: '+10 granos pesados en el mazo' },
+      corazon: { nombre: 'Corazón', descripcion: '+1 vida contra la horda' },
     } satisfies Record<IdPoder, unknown>);
     for (const id of IDS_PODER) expect(NOMBRES_PODER[id].length).toBeGreaterThan(0);
   });

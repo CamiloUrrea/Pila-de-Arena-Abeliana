@@ -1,7 +1,7 @@
 // Textos de la interfaz, en español y en un solo sitio. La descripción de cada grano se genera de sus datos
 // (`DEFINICIONES_GRANOS`), de modo que un tipo nuevo tiene texto sin tocar este módulo.
-import { DEFINICIONES_GRANOS, PODERES } from '@pila/core';
-import type { Config, DefinicionGrano, DefinicionPoder, EfectoPoder, Estado, IdPoder, MotivoIlegal, TipoGrano } from '@pila/core';
+import { DEFINICIONES_GRANOS, ENEMIGOS, PODERES } from '@pila/core';
+import type { Config, DefinicionGrano, DefinicionPoder, EfectoPoder, Estado, Horda, IdPoder, MotivoIlegal, TipoGrano } from '@pila/core';
 import type { ErrorAlmacen } from './almacenamiento.ts';
 import { valorGranoFuera } from './cascada.ts';
 import type { ErrorCascada } from './cascada.ts';
@@ -321,10 +321,19 @@ export type ContextoFin =
 export function describirFinDeRonda(estado: Estado, contexto: ContextoFin, entrada: Entrada = 'teclado'): TextosFinDeRonda | null {
   const tactil = entrada === 'tactil';
   if (estado.fase === 'colocando') return null;
-  const { meta, tiradas } = estado.config;
+  const { meta, tiradas, horda } = estado.config;
   const ganada = estado.fase === 'ganada';
-  const puntos = `${formatearPuntos(estado.puntos)} / ${formatearPuntos(meta)}`;
-  const usadas = `Tiradas usadas: ${tiradas - estado.tiradasRestantes} de ${tiradas}`;
+  const a = estado.avalancha;
+  const totalHorda = (h: Horda): number => h.llegadas.reduce((s, l) => s + l.length, 0);
+  // En el modo Avalancha cuentan los enemigos y las vidas; los puntos quedan de marcador.
+  const puntos =
+    horda !== undefined && a !== undefined
+      ? `Enemigos derrotados: ${a.derrotados} de ${totalHorda(horda)} · ${formatearPuntos(estado.puntos)} puntos`
+      : `${formatearPuntos(estado.puntos)} / ${formatearPuntos(meta)}`;
+  const usadas =
+    horda !== undefined && a !== undefined
+      ? `Vidas: ${a.vidas} de ${horda.vidas} · tiradas: ${tiradas - estado.tiradasRestantes}`
+      : `Tiradas usadas: ${tiradas - estado.tiradasRestantes} de ${tiradas}`;
   if (contexto.modo === 'practica') {
     return {
       titulo: ganada ? 'RONDA GANADA' : 'RONDA PERDIDA',
@@ -342,7 +351,9 @@ export function describirFinDeRonda(estado: Estado, contexto: ContextoFin, entra
       lineas: [
         puntos,
         usadas,
-        `Siguiente: ronda ${partida.ronda + 1} de ${partida.rondas} · ${describirLado(siguiente.lado)} · meta ${formatearPuntos(siguiente.meta)}`,
+        `Siguiente: ronda ${partida.ronda + 1} de ${partida.rondas} · ${describirLado(siguiente.lado)} · ${
+          siguiente.horda === undefined ? `meta ${formatearPuntos(siguiente.meta)}` : `${totalHorda(siguiente.horda)} enemigos`
+        }`,
         TEXTOS.eligePoder,
       ],
       boton: TEXTOS.siguienteRonda(siguiente.lado),
@@ -412,7 +423,24 @@ export type TextosAyuda = {
  */
 export function describirAyuda(config: Config, entrada: Entrada = 'teclado'): TextosAyuda {
   const tactil = entrada === 'tactil';
-  const { tamanoMano, umbral, multiplicadorPorOleada: m, meta, tiradas } = config;
+  const { tamanoMano, umbral, multiplicadorPorOleada: m, meta, tiradas, horda } = config;
+  const repetir = tactil ? 'Toca «Repetir» para ver otra vez la última cascada, más despacio.' : 'Pulsa R para ver otra vez la última cascada, más despacio.';
+  const cierre = tactil ? 'Toca para cerrar · «?»: volver a abrir' : 'Intro, Escape o clic: cerrar · H o ?: volver a abrir';
+  if (horda !== undefined) {
+    const { escarabajo, caparazon, avispa } = ENEMIGOS;
+    return {
+      titulo: 'Cómo se juega',
+      lineas: [
+        `Los bichos bajan por el tablero. Si uno sale por abajo, pierdes 1 de tus ${plural(horda.vidas, 'vida', 'vidas')}.`,
+        `Arrastra los ${tamanoMano} granos de tu mano a las celdas; con la mano completa, la tirada se confirma sola.`,
+        `Una celda con ${umbral} granos o más explota y da 1 grano a cada vecina; si una llega a ${umbral}, ¡cadena!`,
+        'Cada explosión en la celda de un bicho le quita 1 de vida. Ojo: al entrar en una celda, el bicho la vacía.',
+        `Escarabajo: ${escarabajo.vida} de vida. Caparazón: ${caparazon.vida}, lento. Avispa: ${avispa.vida}, baja de ${avispa.filas} en ${avispa.filas}.`,
+        repetir,
+      ],
+      cierre,
+    };
+  }
   const multiplicadores = [1, 2, 3].map((k) => describirMultiplicador(k, m)).join(', ');
   return {
     titulo: 'Cómo se juega',
@@ -422,11 +450,9 @@ export function describirAyuda(config: Config, entrada: Entrada = 'teclado'): Te
       `Los granos que caen fuera de la rejilla suman puntos: ${formatearPuntos(valorGranoFuera(1, m))} cada uno en la primera oleada.`,
       `Si una vecina llega a ${umbral}, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ${multiplicadores}…`,
       `Ganas la ronda si al terminar una tirada llevas ${formatearPuntos(meta)} puntos o más. Tienes ${tiradas} ${tiradas === 1 ? 'tirada' : 'tiradas'}.`,
-      tactil
-        ? 'Toca «Repetir» para ver otra vez la última cascada, más despacio.'
-        : 'Pulsa R para ver otra vez la última cascada, más despacio.',
+      repetir,
     ],
-    cierre: tactil ? 'Toca para cerrar · «?»: volver a abrir' : 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
+    cierre,
   };
 }
 
@@ -481,6 +507,7 @@ export const NOMBRES_PODER: Readonly<Record<IdPoder, string>> = {
   olaDorada: 'Ola dorada',
   polvora: 'Pólvora',
   plomo: 'Plomo',
+  corazon: 'Corazón',
 };
 
 const plural = (n: number, singular: string, varios: string): string => `${n} ${n === 1 ? singular : varios}`;
@@ -502,6 +529,8 @@ export function describirEfecto(efecto: EfectoPoder): string {
       return `La rejilla empieza con +${plural(efecto.cantidad, 'grano', 'granos')} por celda como mínimo`;
     case 'sumarMazo':
       return `+${plural(efecto.cantidad, `grano ${efecto.grano}`, `granos ${efecto.grano}${efecto.grano.endsWith('l') ? 'es' : 's'}`)} en el mazo`;
+    case 'sumarVidas':
+      return `+${plural(efecto.cantidad, 'vida', 'vidas')} contra la horda`;
   }
   return '';
 }

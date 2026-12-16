@@ -1,7 +1,7 @@
+import { CURVA_PARTIDA } from './partida.ts';
 // Parámetros de la URL. El parseo y la reescritura de la consulta son puros: sin DOM ni azar global. La semilla por
 // defecto la genera una función inyectada (`semillaAleatoria` en el navegador), así que el resultado de
 // `leerParametros` depende solo de sus argumentos.
-import { CURVA_PARTIDA } from '@pila/core';
 import { RITMOS, RITMO_POR_DEFECTO } from './ritmo.ts';
 import type { Curva } from './tema.ts';
 import { formatearPuntos } from './textos.ts';

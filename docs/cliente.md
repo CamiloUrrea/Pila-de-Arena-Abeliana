@@ -450,3 +450,12 @@ pnpm --filter @pila/game preview --host
 - `game` solo importa `@pila/core` por su interfaz pública, igual que `sim`. Una regla de ESLint prohíbe `@pila/core/...` y las rutas relativas a `core`.
 - `game` no puede importar `@pila/sim`, ni por nombre ni por ruta relativa: los bots y las herramientas de balance no forman parte del juego. También lo prohíbe ESLint.
 - Solo `src/render.ts` importa `pixi.js`. Los módulos puros no importan PixiJS ni usan el DOM, para que sus pruebas corran en Node.
+
+## Modo Avalancha en pantalla (2026-12)
+
+La partida usa `CURVA_AVALANCHA` (`CURVA_PARTIDA` de `partida.ts`); la práctica con `?lado=` sigue siendo la ronda
+clásica. `enemigos.ts` describe a cada bicho (vida mostrada, destello de golpe, caído, peligro) a partir del estado y
+del cuadro de la cascada: el cuadro lleva `golpes`, los derrumbes de cada celda hasta ese instante, así que la vida
+baja y el bicho cae en mitad de la cascada. El render los dibuja en una capa propia que tiembla con el tablero; los de
+la fila de abajo a punto de escapar laten en rojo. La banda superior muestra «Horda d / total» en el medidor y las
+vidas como corazones. Al ganar una ronda se ofrecen `PODERES_AVALANCHA` (Corazón, Mano grande, Pólvora y Plomo).

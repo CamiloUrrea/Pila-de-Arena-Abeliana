@@ -6,6 +6,7 @@ import type { Cuadro } from './cascada.ts';
 import { TEMA } from './tema.ts';
 import type { Tema } from './tema.ts';
 import { formatearPuntos } from './textos.ts';
+import { resumenHorda } from './enemigos.ts';
 
 /** Los tipos de grano en el orden de los datos (`DEFINICIONES_GRANOS`). */
 const TIPOS = Object.keys(DEFINICIONES_GRANOS) as TipoGrano[];
@@ -41,16 +42,34 @@ export type Indicadores = {
     readonly texto: string;
     readonly metaAlcanzada: boolean;
   };
-  readonly tiradas: { readonly total: number; readonly restantes: number };
+  /** Tiradas restantes, o vidas en el modo Avalancha (`vidas: true`, se dibujan como corazones). */
+  readonly tiradas: { readonly total: number; readonly restantes: number; readonly vidas?: true };
   /** Solo recuentos de lo que queda por robar: nunca el orden del mazo. */
   readonly mazo: { readonly total: number; readonly porTipo: Readonly<Record<TipoGrano, number>> };
 };
 
-/** Indicadores de un estado. `puntos` permite mostrar otros puntos que los del estado (durante una cascada). */
+/**
+ * Indicadores de un estado. `puntos` permite mostrar otros puntos que los del estado (durante una cascada). En el modo
+ * Avalancha, el medidor es el avance contra la horda («Horda 3 / 12») y las fichas de tiradas son las vidas.
+ */
 export function describirIndicadores(estado: Estado, puntos: number = estado.puntos): Indicadores {
   const { meta, tiradas } = estado.config;
   const porTipo = Object.fromEntries(TIPOS.map((t) => [t, 0])) as Record<TipoGrano, number>;
   for (const tipo of estado.mazo) porTipo[tipo] = (porTipo[tipo] ?? 0) + 1;
+  const horda = resumenHorda(estado);
+  if (horda !== null) {
+    return {
+      medidor: {
+        puntos: horda.derrotados,
+        meta: horda.total,
+        proporcion: proporcionMedidor(horda.derrotados, horda.total),
+        texto: `Horda ${horda.derrotados} / ${horda.total}`,
+        metaAlcanzada: horda.derrotados >= horda.total,
+      },
+      tiradas: { total: horda.vidasMaximas, restantes: horda.vidas, vidas: true },
+      mazo: { total: estado.mazo.length, porTipo },
+    };
+  }
   return {
     medidor: {
       puntos,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { DEFINICIONES_GRANOS } from '@pila/core';
-import { CONFIG_INICIAL, CURVA_PARTIDA, crearRonda } from '@pila/core';
+import { CONFIG_INICIAL, crearRonda } from '@pila/core';
+import { CURVA_PARTIDA } from '../src/partida.ts';
 import type { Estado, MotivoIlegal } from '@pila/core';
 import type { ErrorAlmacen } from '../src/almacenamiento.ts';
 import type { ErrorCascada } from '../src/cascada.ts';
@@ -216,11 +217,13 @@ describe('describirFinDeRonda', () => {
     });
   });
 
-  it('partida, ronda 3 ganada: anuncia la ronda 4 (6×6) con su meta y ofrece «Siguiente ronda (6×6)»', () => {
+  const enemigosDe = (ronda: number): number => (CURVA_PARTIDA.rondas[ronda - 1]?.horda?.llegadas ?? []).reduce((s, l) => s + l.length, 0);
+
+  it('partida, ronda 3 ganada: anuncia la ronda 4 (6×6) con su horda y ofrece «Siguiente ronda (6×6)»', () => {
     expect(describirFinDeRonda({ ...estado(), fase: 'ganada', puntos: 5_000, tiradasRestantes: 1 }, enPartida(3))).toEqual({
       titulo: 'RONDA 3 GANADA',
       exito: true,
-      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', 'Siguiente: ronda 4 de 5 · 6×6 · meta 77', 'Elige un poder para el resto de la partida:'],
+      lineas: ['50 / 50', 'Tiradas usadas: 4 de 5', `Siguiente: ronda 4 de 5 · 6×6 · ${enemigosDe(4)} enemigos`, 'Elige un poder para el resto de la partida:'],
       boton: 'Siguiente ronda (6×6)',
     });
   });
@@ -229,7 +232,7 @@ describe('describirFinDeRonda', () => {
     const siguiente = CURVA_PARTIDA.rondas[ronda];
     const t = describirFinDeRonda({ ...estado(), fase: 'ganada' }, enPartida(ronda));
     expect(t?.boton).toBe(`Siguiente ronda (${siguiente?.lado}×${siguiente?.lado})`);
-    expect(t?.lineas[2]).toBe(`Siguiente: ronda ${ronda + 1} de 5 · ${siguiente?.lado}×${siguiente?.lado} · meta ${formatearPuntos(siguiente?.meta ?? 0)}`);
+    expect(t?.lineas[2]).toBe(`Siguiente: ronda ${ronda + 1} de 5 · ${siguiente?.lado}×${siguiente?.lado} · ${enemigosDe(ronda + 1)} enemigos`);
   });
 
   it.each([1, 2, 3, 4, 5])('partida perdida en la ronda %i: resumen y «Nueva partida», nunca «Siguiente ronda»', (ronda) => {

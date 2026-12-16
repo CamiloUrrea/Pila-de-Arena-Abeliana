@@ -341,6 +341,7 @@ describe('muestrear', () => {
         granosEnVuelo: [],
         alertas: [],
         impactos: [],
+        golpes: expect.any(Array),
         inestables: [],
         adiciones: [],
         popups: [],

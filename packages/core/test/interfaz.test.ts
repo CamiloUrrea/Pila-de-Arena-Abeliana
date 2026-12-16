@@ -59,6 +59,7 @@ const SUPERFICIE = [
   'DEFINICIONES_GRANOS',
   'IDS_PODER',
   'PODERES',
+  'PODERES_AVALANCHA',
   'aplicarPoderes',
   'configDeRonda',
   'esIdPoder',

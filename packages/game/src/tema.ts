@@ -271,6 +271,18 @@ export type Tema = {
     /** La frase de la narración guiada, bajo la mano. */
     readonly narracion: number;
   };
+  /** Enemigos del modo Avalancha: cuerpo por tipo, ojos, vida, destello al recibir un golpe y aviso de peligro. */
+  readonly enemigos: {
+    readonly tipos: Readonly<Record<'escarabajo' | 'caparazon' | 'avispa', { readonly cuerpo: number; readonly borde: number }>>;
+    /** Tamaño del cuerpo, en fracción del lado de la celda. */
+    readonly escala: number;
+    readonly ojos: { readonly blanco: number; readonly pupila: number };
+    readonly vida: { readonly llena: number; readonly vacia: number };
+    readonly golpe: number;
+    /** Color del aviso de los enemigos de la fila de abajo, que escapan en la próxima tirada si avanzan. */
+    readonly peligro: number;
+    readonly periodoPeligroMs: number;
+  };
   readonly tipografia: {
     /** Fuente del sistema. */
     readonly familia: string;
@@ -396,6 +408,19 @@ export const TEMA: Tema = {
     cierre: 0xb8aee0,
     boton: { fondo: 0x22144d, texto: 0xf5f0ff },
     narracion: 0xffe600,
+  },
+  enemigos: {
+    tipos: {
+      escarabajo: { cuerpo: 0x2b1b5e, borde: 0xb388ff },
+      caparazon: { cuerpo: 0x123d3a, borde: 0x1de9b6 },
+      avispa: { cuerpo: 0x4a1a00, borde: 0xff9100 },
+    },
+    escala: 0.66,
+    ojos: { blanco: 0xf5f0ff, pupila: 0x0a0420 },
+    vida: { llena: 0xff2e93, vacia: 0x3a2a66 },
+    golpe: 0xffffff,
+    peligro: 0xff1744,
+    periodoPeligroMs: 700,
   },
   tipografia: {
     familia: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
