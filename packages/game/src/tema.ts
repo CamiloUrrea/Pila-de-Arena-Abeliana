@@ -127,6 +127,8 @@ export type Tema = {
     readonly tipos: Readonly<Record<TipoGrano, AspectoFicha>>;
     /** Opacidad de una ficha ya colocada en el tablero. */
     readonly alfaColocada: number;
+    /** Tamaño de la ficha que se arrastra desde la mano, relativo a su hueco (algo mayor, para que se note en la mano). */
+    readonly escalaArrastre: number;
     /** Anillo de la ficha seleccionada; el grosor es fracción del radio del hueco. */
     readonly anillo: { readonly color: number; readonly grosor: number };
     /** Estrella: número de puntas y radio interior como fracción del exterior. */
@@ -306,6 +308,7 @@ export const TEMA: Tema = {
       explosivo: { forma: 'estrella', color: 0xff1744, escala: 0.88, puntos: 0 },
     },
     alfaColocada: 0.28,
+    escalaArrastre: 1.25,
     anillo: { color: 0xf5f0ff, grosor: 0.09 },
     estrella: { puntas: 5, radioInterior: 0.5 },
   },

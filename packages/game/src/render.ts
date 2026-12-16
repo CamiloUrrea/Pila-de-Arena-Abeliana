@@ -2,7 +2,7 @@
 // la cascada, y traduce clics, toques y teclas a llamadas al controlador puro. No decide nada del juego.
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
-import type { Estado, Evento, Resultado } from '@pila/core';
+import type { Estado, Evento, Resultado, TipoGrano } from '@pila/core';
 import { MODO_NORMAL, construirCascada, cotaPuntosVivos, modoGuiado } from './cascada.ts';
 import type { Cuadro, Etiqueta, Popup } from './cascada.ts';
 import {
@@ -48,7 +48,7 @@ import type {
   Rect,
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
-import { SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, moverGesto, soltarGesto } from './gestos.ts';
+import { SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, fichaArrastrada, moverFicha, moverGesto, soltarGesto } from './gestos.ts';
 import type { Gesto } from './gestos.ts';
 import type { AccionTecla } from './entrada.ts';
 import { accionContinuar, esFinDeRonda, faseDeFlujo, interpretarAceptar, interpretarAyuda, interpretarEspacio, permitida } from './flujo.ts';
@@ -186,11 +186,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaMano = new Container();
   const capaPopups = new Container();
   const capaFin = new Container();
+  /** La ficha que se arrastra desde la mano, por encima del tablero y de la mano. */
+  const capaArrastre = new Container();
   // El botón «?» y el panel de ayuda van por encima de todo; la narración, junto a la mano.
   const capaAyuda = new Container();
   const narracion = crearNarracion();
   const bandaSuperior = crearBandaSuperior();
-  app.stage.addChild(capaTablero, capaCargadas, capaMano, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
+  app.stage.addChild(capaTablero, capaCargadas, capaMano, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
   const mostrarPopups = crearReservaPopups(capaPopups, MAXIMO_POPUPS);
@@ -198,6 +200,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   let ui: EstadoInterfaz | undefined;
   let tablero: Disposicion | undefined;
   let mano: DisposicionMano | undefined;
+  /** El lado de un toque en la disposición actual: la ficha arrastrada se dibuja esa altura por encima del dedo. */
+  let toqueActual = 0;
   /** Celda bajo el ratón, para la vista previa de la candidata; `null` fuera del tablero y con puntero táctil. */
   let celdaRaton: Punto | null = null;
   /** Mensaje de la última acción imposible; se borra con la siguiente acción. */
@@ -312,6 +316,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const pantalla = disponerPantalla(ventana, estado.config.lado, estado.mano.length, repetible);
     tablero = pantalla.tablero;
     mano = pantalla.mano;
+    toqueActual = pantalla.medidas.toque;
     indicadores = pantalla.indicadores;
     fin = pantalla.fin;
     const jugando = f === 'jugando';
@@ -629,6 +634,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       gesto = empezarGesto({ tipo: 'cascada' }, reloj);
       return;
     }
+    // Una ficha sin colocar se puede arrastrar hasta una celda, con cualquier puntero; si no se mueve, es un toque.
+    const ficha = f === 'jugando' && mano !== undefined ? fichaEn(p, mano) : null;
+    if (ficha !== null && ui.estado.mano[ficha]?.celda === null) {
+      gesto = empezarGesto({ tipo: 'ficha', indice: ficha, punto: p }, reloj);
+      return;
+    }
     const celda = tablero === undefined ? null : celdaCercanaEn(p, tablero);
     if (f === 'jugando' && tactil && ui.seleccionado !== null && celda !== null) {
       gesto = empezarGesto({ tipo: 'celda', celda }, reloj);
@@ -643,7 +654,22 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     gesto = SIN_GESTO;
     const decision = soltarGesto(anterior, reloj);
     if (anterior.tipo !== 'ninguno') toqueConsumido = true;
+    if (anterior.tipo === 'ficha') vaciar(capaArrastre);
     switch (decision.tipo) {
+      case 'toque':
+        // La ficha no se arrastró: el `pointertap` que viene detrás la elige (o deshace), como un clic.
+        toqueConsumido = false;
+        return;
+      case 'colocarFicha': {
+        const { indice, celda } = decision;
+        celdaRaton = null;
+        intentar('colocar', (u) => {
+          const elegida = seleccionar(u, indice);
+          ejecutar(elegida.ok ? colocar(elegida.valor.ui, celda.x, celda.y) : elegida);
+        });
+        if (animacion === null) dibujar();
+        return;
+      }
       case 'ninguna':
         return;
       case 'saltar':
@@ -672,6 +698,29 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (accion !== null) intentar(...accion);
   });
 
+  /** Mueve la ficha que se arrastra a `p`: la elige al empezar el arrastre, la dibuja y mueve la vista previa. */
+  const moverFichaArrastrada = (p: Punto): void => {
+    if (gesto.tipo !== 'ficha') return;
+    const elevada = { x: p.x, y: p.y - toqueActual };
+    const anterior = gesto;
+    gesto = moverFicha(gesto, p, tablero === undefined ? null : celdaCercanaEn(elevada, tablero));
+    if (gesto === anterior) return;
+    const arrastrada = fichaArrastrada(gesto);
+    if (arrastrada === null || ui === undefined) return;
+    // Al empezar el arrastre se elige la ficha, para que la vista previa sea la de su grano.
+    if (!anterior.arrastrando && ui.seleccionado !== arrastrada.indice) {
+      const indice = arrastrada.indice;
+      intentar('seleccionar', (u) => ejecutar(seleccionar(u, indice)));
+    }
+    vaciar(capaArrastre);
+    const grano = ui.estado.mano[arrastrada.indice];
+    const hueco = mano?.fichas[arrastrada.indice];
+    if (grano !== undefined && hueco !== undefined) {
+      capaArrastre.addChild(dibujarFicha(grano.tipo, elevada.x, elevada.y, hueco.radio * TEMA.fichas.escalaArrastre));
+    }
+    moverRaton(celdaDeGesto(gesto));
+  };
+
   const moverRaton = (celda: Punto | null): void => {
     if (celda?.x === celdaRaton?.x && celda?.y === celdaRaton?.y) return;
     celdaRaton = celda;
@@ -679,6 +728,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   };
   app.stage.on('pointermove', (e: FederatedPointerEvent) => {
     const p = { x: e.global.x, y: e.global.y };
+    // Con una ficha pulsada: al alejarse pasa a arrastrarse, por encima del dedo para que se vea, con la vista previa
+    // en la celda bajo ella.
+    if (gesto.tipo === 'ficha') {
+      moverFichaArrastrada(p);
+      return;
+    }
     // Con el dedo pulsado al colocar, la vista previa va a la celda más cercana bajo él (o desaparece fuera del tablero).
     if (gesto.tipo === 'celda') {
       const siguiente = moverGesto(gesto, tablero === undefined ? null : celdaCercanaEn(p, tablero));
@@ -694,7 +749,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     moverRaton(conVista && tablero !== undefined ? celdaEn(p, tablero) : null);
   });
   app.canvas.addEventListener('pointerleave', () => {
-    if (gesto.tipo !== 'celda') moverRaton(null);
+    if (gesto.tipo !== 'celda' && gesto.tipo !== 'ficha') moverRaton(null);
   });
   // Una pulsación larga no debe abrir el menú contextual del navegador.
   app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1240,8 +1295,28 @@ function dibujarBoton(r: Rect, texto: string, estilo: AspectoBoton): Container {
   return contenedor;
 }
 
+/** Una ficha del grano `tipo` centrada en `(x, y)` en un hueco de radio `radioHueco`: su forma, color y puntos. */
+function dibujarFicha(tipo: TipoGrano, x: number, y: number, radioHueco: number): Graphics {
+  const { fichas: aspecto, colores, granos } = TEMA;
+  const a = aspecto.tipos[tipo];
+  const ficha = new Graphics();
+  const radio = radioHueco * a.escala;
+  if (a.forma === 'estrella') {
+    ficha.star(x, y, aspecto.estrella.puntas, radio, radio * aspecto.estrella.radioInterior).fill(a.color);
+  } else {
+    ficha.circle(x, y, radio).fill(a.color);
+  }
+  // Los puntos de la ficha usan la disposición de los granos, tomando su diámetro como el lado de una celda.
+  const lado = 2 * radio;
+  for (const [px, py] of PATRONES_GRANOS[a.puntos] ?? []) {
+    ficha.circle(x + px * granos.desplazamiento * lado, y + py * granos.desplazamiento * lado, granos.radio * lado);
+  }
+  if (a.puntos > 0) ficha.fill(colores.grano);
+  return ficha;
+}
+
 function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesMano): Container {
-  const { fichas: aspecto, colores, granos, mano: proporciones, boton, botonPrimario } = TEMA;
+  const { fichas: aspecto, colores, mano: proporciones, boton, botonPrimario } = TEMA;
   const contenedor = new Container();
   const controles = new Container();
   if (opciones.bloqueada) controles.alpha = proporciones.alfaBloqueada;
@@ -1250,20 +1325,7 @@ function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesM
   for (const [i, f] of d.fichas.entries()) {
     const grano = ui.estado.mano[i];
     if (grano === undefined || f.radio <= 0) continue;
-    const a = aspecto.tipos[grano.tipo];
-    const ficha = new Graphics();
-    const radio = f.radio * a.escala;
-    if (a.forma === 'estrella') {
-      ficha.star(f.x, f.y, aspecto.estrella.puntas, radio, radio * aspecto.estrella.radioInterior).fill(a.color);
-    } else {
-      ficha.circle(f.x, f.y, radio).fill(a.color);
-    }
-    // Los puntos de la ficha usan la disposición de los granos, tomando su diámetro como el lado de una celda.
-    const lado = 2 * radio;
-    for (const [px, py] of PATRONES_GRANOS[a.puntos] ?? []) {
-      ficha.circle(f.x + px * granos.desplazamiento * lado, f.y + py * granos.desplazamiento * lado, granos.radio * lado);
-    }
-    if (a.puntos > 0) ficha.fill(colores.grano);
+    const ficha = dibujarFicha(grano.tipo, f.x, f.y, f.radio);
     if (grano.celda !== null) ficha.alpha = aspecto.alfaColocada;
     controles.addChild(ficha);
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { CONFIG_INICIAL, aplicar, crearRonda } from '@pila/core';
 import type { Estado } from '@pila/core';
-import { GESTOS, SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, moverGesto, soltarGesto } from '../src/gestos.ts';
+import { GESTOS, SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, fichaArrastrada, moverFicha, moverGesto, soltarGesto } from '../src/gestos.ts';
 import { RITMOS_BOTON, siguienteRitmoBoton } from '../src/ritmo.ts';
 import { TEXTOS, describirAyuda, describirFinDeRonda, lineaInformacion } from '../src/textos.ts';
 
@@ -43,8 +43,8 @@ describe('gestos durante una cascada', () => {
 
   it('el umbral es un parámetro', () => {
     const g = empezarGesto({ tipo: 'cascada' }, 0);
-    expect(soltarGesto(g, 100, { mantenerMs: 50 })).toEqual({ tipo: 'ninguna' });
-    expect(acelera(avanzarGesto(g, 100, { mantenerMs: 500 }))).toBe(false);
+    expect(soltarGesto(g, 100, { ...GESTOS, mantenerMs: 50 })).toEqual({ tipo: 'ninguna' });
+    expect(acelera(avanzarGesto(g, 100, { ...GESTOS, mantenerMs: 500 }))).toBe(false);
   });
 });
 
@@ -76,6 +76,63 @@ describe('gestos al colocar', () => {
     expect(moverGesto(g, { x: 1, y: 1 })).toBe(g);
     expect(celdaDeGesto(g)).toBeNull();
     expect(acelera(g)).toBe(false);
+  });
+});
+
+describe('arrastrar una ficha de la mano', () => {
+  const { arrastreMinimoPx } = GESTOS;
+  const origen = { x: 100, y: 500 };
+
+  it('sin moverse es un toque y no arrastra nada', () => {
+    const g = empezarGesto({ tipo: 'ficha', indice: 2, punto: origen }, 0);
+    expect(fichaArrastrada(g)).toBeNull();
+    expect(celdaDeGesto(g)).toBeNull();
+    expect(soltarGesto(g, 50)).toEqual({ tipo: 'toque' });
+  });
+
+  it('moverse menos que el umbral sigue siendo un toque, aunque pase por una celda', () => {
+    let g = empezarGesto({ tipo: 'ficha', indice: 0, punto: origen }, 0);
+    g = moverFicha(g, { x: origen.x + arrastreMinimoPx - 1, y: origen.y }, { x: 1, y: 1 });
+    expect(fichaArrastrada(g)).toBeNull();
+    expect(celdaDeGesto(g)).toBeNull();
+    expect(soltarGesto(g, 50)).toEqual({ tipo: 'toque' });
+  });
+
+  it('arrastrada hasta una celda, al soltar se coloca ahí el grano de esa ficha', () => {
+    let g = empezarGesto({ tipo: 'ficha', indice: 3, punto: origen }, 0);
+    g = moverFicha(g, { x: 100, y: 300 }, { x: 0, y: 2 });
+    expect(fichaArrastrada(g)).toEqual({ indice: 3, punto: { x: 100, y: 300 } });
+    expect(celdaDeGesto(g)).toEqual({ x: 0, y: 2 });
+    g = moverFicha(g, { x: 150, y: 250 }, { x: 1, y: 1 });
+    expect(soltarGesto(g, 900)).toEqual({ tipo: 'colocarFicha', indice: 3, celda: { x: 1, y: 1 } });
+    // No acelera nada.
+    expect(acelera(g)).toBe(false);
+  });
+
+  it('una vez arrastrada no vuelve a ser un toque, y fuera del tablero se cancela', () => {
+    let g = empezarGesto({ tipo: 'ficha', indice: 1, punto: origen }, 0);
+    g = moverFicha(g, { x: 100, y: 400 }, { x: 2, y: 2 });
+    g = moverFicha(g, origen, null);
+    expect(fichaArrastrada(g)).not.toBeNull();
+    expect(soltarGesto(g, 10)).toEqual({ tipo: 'cancelar' });
+  });
+
+  it('sin cambios devuelve el mismo gesto, y no afecta a los demás gestos', () => {
+    let g = empezarGesto({ tipo: 'ficha', indice: 0, punto: origen }, 0);
+    g = moverFicha(g, { x: 100, y: 300 }, { x: 0, y: 0 });
+    expect(moverFicha(g, { x: 100, y: 300 }, { x: 0, y: 0 })).toBe(g);
+    const celda = empezarGesto({ tipo: 'celda', celda: { x: 0, y: 0 } }, 0);
+    expect(moverFicha(celda, { x: 0, y: 0 }, { x: 1, y: 1 })).toBe(celda);
+    expect(moverFicha(SIN_GESTO, origen, null)).toBe(SIN_GESTO);
+  });
+
+  it('propiedad: es un arrastre si y solo si se alejó al menos el umbral', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -60, max: 60 }), fc.integer({ min: -60, max: 60 }), (dx, dy) => {
+        const g = moverFicha(empezarGesto({ tipo: 'ficha', indice: 0, punto: origen }, 0), { x: origen.x + dx, y: origen.y + dy }, { x: 0, y: 0 });
+        expect(fichaArrastrada(g) !== null).toBe(Math.hypot(dx, dy) >= arrastreMinimoPx);
+      }),
+    );
   });
 });
 
