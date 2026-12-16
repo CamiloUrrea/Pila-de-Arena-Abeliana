@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { crearRonda } from '@pila/core';
-import type { Estado } from '@pila/core';
-import { describirEnemigos, resumenHorda } from '../src/enemigos.ts';
+import { aplicar, crearRonda } from '@pila/core';
+import type { Estado, Evento } from '@pila/core';
+import { construirCascada, muestrear } from '../src/cascada.ts';
+import type { Marcha } from '../src/cascada.ts';
+import { describirEnemigos, describirMarcha, resumenHorda } from '../src/enemigos.ts';
 import { describirIndicadores } from '../src/indicadores.ts';
 import { CURVA_PARTIDA } from '../src/partida.ts';
 import { describirAyuda } from '../src/textos.ts';
@@ -50,5 +52,63 @@ describe('enemigos en pantalla', () => {
     expect(lineas).toHaveLength(6);
     expect(lineas[0]).toContain('3 vidas');
     expect(lineas.join(' ')).toContain('Caparazón: 5');
+  });
+});
+
+describe('marcha de los bichos', () => {
+  /** Juega la ronda 1 colocando la mano en la esquina de abajo a la izquierda hasta ver avanzar a alguien. */
+  function tiradaConAvance(): { antes: Estado; despues: Estado; eventos: readonly Evento[] } {
+    let estado = ronda1(9);
+    for (let n = 0; n < 10 && estado.fase === 'colocando'; n++) {
+      let e = estado;
+      for (let i = 0; i < e.mano.length; i++) {
+        const p = aplicar(e, { tipo: 'Colocar', indiceMano: i, x: 0, y: e.config.lado - 1 });
+        if (!p.ok) throw new Error('colocar');
+        e = p.valor.estado;
+      }
+      const c = aplicar(e, { tipo: 'Confirmar' });
+      if (!c.ok) throw new Error('confirmar');
+      if (c.valor.eventos.some((v) => v.tipo === 'EnemigoAvanza')) return { antes: e, despues: c.valor.estado, eventos: c.valor.eventos };
+      estado = c.valor.estado;
+    }
+    throw new Error('nadie avanzó');
+  }
+
+  it('la cascada termina con la marcha, y los bichos van de su celda de antes a la nueva', () => {
+    const { antes, despues, eventos } = tiradaConAvance();
+    const { lado, umbral, multiplicadorPorOleada } = antes.config;
+    const c = construirCascada(antes.celdas, eventos, lado, umbral, multiplicadorPorOleada);
+    if (!c.ok) throw new Error('cascada');
+    const marcha = c.valor.marcha;
+    if (marcha === null) throw new Error('sin marcha');
+    expect(marcha.inicio + marcha.duracion).toBeLessThanOrEqual(c.valor.duracionTotal);
+    expect(muestrear(c.valor, marcha.inicio + marcha.duracion / 2).marcha).toBeCloseTo(0.5, 6);
+    expect(muestrear(c.valor, Math.max(0, marcha.inicio - 1)).marcha).toBeNull();
+    const [avance] = marcha.avances;
+    if (avance === undefined) throw new Error('sin avances');
+    const pos = (u: number) => describirMarcha(antes, despues, marcha, u).find((e) => e.id === avance.id);
+    for (const [u, c] of [
+      [0, avance.desde],
+      [1, avance.hacia],
+    ] as const) {
+      expect(pos(u)?.x).toBeCloseTo(c.x, 9);
+      expect(pos(u)?.y).toBeCloseTo(c.y, 9);
+    }
+    expect(pos(1)?.opacidad).toBe(1);
+    // La celda a la que entra se vacía al final de la marcha, también en el último cuadro.
+    expect(muestrear(c.valor, marcha.aplanadoEn).celdas[avance.hacia.y]?.[avance.hacia.x]).toBe(0);
+    expect(muestrear(c.valor, c.valor.duracionTotal).celdas).toEqual(despues.celdas);
+  });
+
+  it('los que escapan caen por abajo y se desvanecen', () => {
+    const marcha: Marcha = { inicio: 0, duracion: 100, avances: [], llegadas: [], escapes: [], celdasAplanadas: [], aplanadoEn: 60 };
+    const e = ronda1();
+    const [primero] = describirEnemigos(e);
+    if (primero === undefined) throw new Error('sin enemigos');
+    const conEscape: Marcha = { ...marcha, escapes: [{ id: primero.id, x: primero.x, y: primero.y }] };
+    const sinElla = { ...e, avalancha: e.avalancha === undefined ? undefined : { ...e.avalancha, enemigos: [] } } as Estado;
+    const [escapa] = describirMarcha(e, sinElla, conEscape, 0.5);
+    expect(escapa).toMatchObject({ id: primero.id, escapando: true, opacidad: 0.5 });
+    expect(escapa?.y).toBeGreaterThan(primero.y);
   });
 });

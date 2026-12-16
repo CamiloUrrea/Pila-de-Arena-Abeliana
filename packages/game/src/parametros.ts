@@ -64,6 +64,8 @@ export type ParametrosCascada = {
    * nervioso; más alto: más calmado, pero se nota menos.
    */
   readonly periodoInestableMs: number;
+  /** Duración de la marcha de los bichos tras la cascada (modo Avalancha). Más alta: se sigue mejor quién avanza. */
+  readonly marchaMs: number;
   /** Multiplicador del reloj de la cascada mientras se mantiene Espacio. Más alto: el atajo acelera más. */
   readonly factorAcelerar: number;
   /**
@@ -103,6 +105,7 @@ export const CASCADA: ParametrosCascada = {
   presupuestoOleadaMs: 2400,
   puntosViajeros: { esperaMs: 200, viajeMs: 450, curva: 'entradaSalidaCuadratica' },
   periodoInestableMs: 500,
+  marchaMs: 480,
   factorAcelerar: 4,
   temblor: {
     umbralDerrumbes: 2,

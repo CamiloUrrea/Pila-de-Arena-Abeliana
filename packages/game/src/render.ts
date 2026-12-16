@@ -69,7 +69,7 @@ import {
 import type { Indicadores } from './indicadores.ts';
 import { CASCADA, LADO_MAXIMO } from './parametros.ts';
 import { cadenaDe, estallidoDe } from './estallido.ts';
-import { describirEnemigos } from './enemigos.ts';
+import { describirEnemigos, describirMarcha } from './enemigos.ts';
 import type { EnemigoDescrito } from './enemigos.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
@@ -288,7 +288,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     vaciar(capaEnemigos);
     if (ui === undefined || tablero === undefined) return;
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
-    const lista = describirEnemigos(ui.estado, cuadro);
+    const marcha = animacion === null || animacion.repeticion ? null : animacion.rep.cascada.marcha;
+    // Durante la marcha (no en las repeticiones), los bichos van de su celda de antes a la del estado nuevo.
+    let lista = describirEnemigos(ui.estado, cuadro);
+    if (animacion !== null && marcha !== null && cuadro !== null) {
+      if (cuadro.marcha !== null) lista = describirMarcha(ui.estado, animacion.final.estado, marcha, cuadro.marcha);
+      else if (cuadro.tMs >= marcha.inicio + marcha.duracion) lista = describirEnemigos(animacion.final.estado);
+    }
     if (lista.length > 0) capaEnemigos.addChild(dibujarEnemigos(tablero, lista, reloj));
     capaEnemigos.position.copyFrom(capaTablero.position);
   };
@@ -1283,6 +1289,7 @@ function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], r
   for (const e of enemigos) {
     if (e.caido) continue;
     const g = new Graphics();
+    g.alpha = e.opacidad;
     const centro = aPixeles(d, e.x, e.y);
     const radio = (d.celda * estilo.escala) / 2;
     const agitar = e.golpe * radio * 0.18 * Math.sin(reloj / 18);
@@ -1298,7 +1305,7 @@ function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], r
     if (e.tipo === 'caparazon') g.roundRect(cx - r, cy - r, 2 * r, 2 * r, r * 0.45);
     else if (e.tipo === 'avispa') g.ellipse(cx, cy, r * 0.82, r);
     else g.circle(cx, cy, r);
-    g.fill(tipo.cuerpo).stroke({ width: Math.max(2, r * 0.14), color: tipo.borde });
+    g.fill(tipo.cuerpo).stroke({ width: Math.max(2, r * 0.14), color: e.escapando ? estilo.peligro : tipo.borde });
     if (e.tipo === 'avispa') {
       for (const dy of [-0.15, 0.25]) g.rect(cx - r * 0.75, cy + dy * r, r * 1.5, r * 0.14).fill({ color: tipo.borde, alpha: 0.8 });
     }

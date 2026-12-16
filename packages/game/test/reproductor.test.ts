@@ -84,6 +84,7 @@ describe('reproductor', () => {
       multiplicadorPorOleada: 50,
       puntosGanados: 0,
       temblores: [],
+      marcha: null,
       periodoInestable: 500,
       narrada: false,
       factorRitmo: 1,

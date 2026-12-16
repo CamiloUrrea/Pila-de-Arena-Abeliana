@@ -342,6 +342,7 @@ describe('muestrear', () => {
         alertas: [],
         impactos: [],
         golpes: expect.any(Array),
+        marcha: null,
         inestables: [],
         adiciones: [],
         popups: [],

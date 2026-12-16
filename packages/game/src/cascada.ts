@@ -135,8 +135,25 @@ export type Temblor = {
   readonly frecuenciaHz: number;
 };
 
+/**
+ * La marcha de los bichos del modo Avalancha tras la cascada: los que avanzan (de `desde` a `hacia`), los que llegan
+ * por arriba y los que escapan por abajo, todos a la vez entre `inicio` e `inicio + duracion`.
+ */
+export type Marcha = {
+  readonly inicio: number;
+  readonly duracion: number;
+  readonly avances: readonly { readonly id: number; readonly desde: Coordenada; readonly hacia: Coordenada }[];
+  readonly llegadas: readonly (Coordenada & { readonly id: number })[];
+  readonly escapes: readonly (Coordenada & { readonly id: number })[];
+  /** La rejilla final con las celdas a las que entran los bichos ya aplanadas (en 0), desde `aplanadoEn`. */
+  readonly celdasAplanadas: Celdas;
+  readonly aplanadoEn: number;
+};
+
 export type Cascada = {
   readonly pasos: readonly Paso[];
+  /** La marcha de los bichos tras la cascada, o `null` si no se mueve ninguno (o no es el modo Avalancha). */
+  readonly marcha: Marcha | null;
   /**
    * Duración total en milisegundos al ritmo 1: el final del último paso o, si es más tarde, el de los puntos
    * flotantes y temblores que siguen tras él.
@@ -343,12 +360,36 @@ export function construirCascada(
 
   const inestable = rejilla.flatMap((fila, y) => fila.flatMap((v, x) => (v >= umbral ? [`(${x}, ${y})`] : [])));
   if (inestable.length > 0) return invalida(`la cascada termina con celdas inestables: ${inestable.join(', ')}`);
+
+  // 3. Marcha de los bichos, tras el último paso.
+  const avances: Marcha['avances'][number][] = [];
+  const llegadas: Marcha['llegadas'][number][] = [];
+  const escapes: Marcha['escapes'][number][] = [];
+  for (const e of eventos) {
+    if (e.tipo === 'EnemigoAvanza') avances.push({ id: e.id, desde: e.desde, hacia: e.hacia });
+    else if (e.tipo === 'EnemigoLlega') llegadas.push({ id: e.id, x: e.x, y: e.y });
+    else if (e.tipo === 'EnemigoEscapa') escapes.push({ id: e.id, x: e.x, y: e.y });
+  }
+  let marcha: Marcha | null = null;
+  if (avances.length + llegadas.length + escapes.length > 0) {
+    const aplanadas = copiar(rejilla);
+    for (const c of [...avances.map((a) => a.hacia), ...llegadas]) {
+      const fila = aplanadas[c.y];
+      if (fila !== undefined && c.x >= 0 && c.x < fila.length) fila[c.x] = 0;
+    }
+    const duracion = parametros.marchaMs * escala;
+    // Las celdas se vacían cuando el bicho ya casi ha llegado.
+    marcha = { inicio: reloj, duracion, avances, llegadas, escapes, celdasAplanadas: aplanadas, aplanadoEn: reloj + 0.6 * duracion };
+    reloj += marcha.duracion;
+  }
+
   const narraciones = modo.narrada ? narrar(pasos, umbral, multiplicadorPorOleada, guia) : [];
   for (const n of narraciones) finColas = Math.max(finColas, n.fin);
   return {
     ok: true,
     valor: {
       pasos,
+      marcha,
       duracionTotal: Math.max(reloj, finColas),
       celdasAntes,
       celdasFinales: rejilla,
@@ -624,6 +665,8 @@ export type Cuadro = {
   readonly alertas: readonly (Coordenada & { readonly intensidad: number })[];
   /** Celdas en su pulso de impacto, con su avance entre 0 y 1 y la oleada `k` de su derrumbe. */
   readonly impactos: readonly Impacto[];
+  /** Avance de la marcha de los bichos, de 0 a 1, mientras dura; `null` fuera de ella. */
+  readonly marcha: number | null;
   /** Veces que se ha derrumbado ya cada celda en la tirada, hasta este instante (solo las que tienen alguna). */
   readonly golpes: readonly (Coordenada & { readonly veces: number })[];
   /** Celdas cuya carga mostrada alcanza el umbral, con la intensidad de su pulso entre 0 y 1. */
@@ -684,10 +727,11 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, para
   if (t >= cascada.duracionTotal) {
     return {
       tMs: t,
-      celdas: cascada.celdasFinales,
+      celdas: cascada.marcha?.celdasAplanadas ?? cascada.celdasFinales,
       granosEnVuelo: [],
       alertas: [],
       impactos: [],
+      marcha: null,
       golpes: golpesHasta(cascada, t),
       inestables: [],
       adiciones: [],
@@ -710,12 +754,14 @@ export function muestrear(cascada: Cascada, tMs: number, tema: Tema = TEMA, para
     puntosTirada,
     temblor: temblorEn(cascada.temblores, t, parametros),
     golpes: golpesHasta(cascada, t),
+    marcha: marchaEn(cascada.marcha, t),
     narracion: cascada.narraciones.find((n) => n.inicio <= t && t < n.fin)?.texto ?? null,
     terminado: false,
   };
   const paso = cascada.pasos.find((p) => p.inicio <= t && t < p.inicio + p.duracion);
   // Tras el último paso solo quedan los puntos flotantes y el temblor.
-  const parcial = paso === undefined ? { ...base, celdas: cascada.celdasFinales } : muestrearPaso(cascada, paso, t, base, tema);
+  const finales = cascada.marcha !== null && t >= cascada.marcha.aplanadoEn ? cascada.marcha.celdasAplanadas : cascada.celdasFinales;
+  const parcial = paso === undefined ? { ...base, celdas: finales } : muestrearPaso(cascada, paso, t, base, tema);
   return { ...parcial, inestables: inestablesDe(cascada, parcial.celdas, t) };
 }
 
@@ -768,6 +814,12 @@ function muestrearPaso(cascada: Cascada, paso: Paso, t: number, base: Base, tema
     impactos,
     etiqueta: etiquetaDe(paso.k, cascada.multiplicadorPorOleada, (t - paso.inicio) / paso.duracion),
   };
+}
+
+/** Avance de la marcha en `t`, de 0 a 1, o `null` fuera de ella. */
+function marchaEn(marcha: Marcha | null, t: number): number | null {
+  if (marcha === null || t < marcha.inicio || t >= marcha.inicio + marcha.duracion) return null;
+  return marcha.duracion <= 0 ? 1 : (t - marcha.inicio) / marcha.duracion;
 }
 
 /** Derrumbes de cada celda con inicio hasta `t`, por filas. */
