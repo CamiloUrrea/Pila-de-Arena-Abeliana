@@ -10,6 +10,9 @@ import type { Celdas, Enemigo, EstadoAvalancha, Horda, IdEnemigo } from './tipos
 type Rejilla = number[][];
 
 /** Resultado de un paso de la avalancha: la rejilla aplanada, el estado nuevo y sus eventos. */
+/** Vidas que quita cada derrumbe de la celda de un enemigo en una tirada en fiebre (`Confirmar` con `fiebre`). */
+export const DANO_FIEBRE = 2;
+
 export type PasoAvalancha = { readonly celdas: Celdas; readonly avalancha: EstadoAvalancha; readonly eventos: readonly Evento[] };
 
 /** La horda está acabada: ya llegó todo, no espera nadie y no queda ningún enemigo en el tablero. */
@@ -70,13 +73,14 @@ export function iniciarAvalancha(horda: Horda, celdas: Celdas, flujo: EstadoAval
 
 /**
  * Paso de la avalancha tras resolver una tirada, con la rejilla ya estable y los derrumbes de cada celda:
- * 1. Daño: cada enemigo pierde tanta vida como veces se derrumbó su celda; los que llegan a 0 caen.
+ * 1. Daño: cada enemigo pierde tanta vida como veces se derrumbó su celda (por `danoPorDerrumbe`, 2 en fiebre); los
+ *    que llegan a 0 caen.
  * 2. Avance: de abajo arriba (y de izquierda a derecha), cada enemigo al que le toca baja sus filas sin atravesar a
  *    otro; si sale por abajo, el jugador pierde una vida (nunca por debajo de 0); si no, aplana su celda nueva.
  * 3. Llegadas: los pendientes y los de `llegadas[turno + 1]`.
  * No muta la entrada.
  */
-export function pasoAvalancha(horda: Horda, a: EstadoAvalancha, celdas: Celdas, derrumbesPorCelda: Celdas): PasoAvalancha {
+export function pasoAvalancha(horda: Horda, a: EstadoAvalancha, celdas: Celdas, derrumbesPorCelda: Celdas, danoPorDerrumbe = 1): PasoAvalancha {
   const rejilla = celdas.map((fila) => [...fila]);
   const lado = rejilla.length;
   const eventos: Evento[] = [];
@@ -85,7 +89,7 @@ export function pasoAvalancha(horda: Horda, a: EstadoAvalancha, celdas: Celdas, 
   let derrotados = a.derrotados;
   const vivos: Enemigo[] = [];
   for (const e of a.enemigos) {
-    const dano = derrumbesPorCelda[e.y]?.[e.x] ?? 0;
+    const dano = (derrumbesPorCelda[e.y]?.[e.x] ?? 0) * danoPorDerrumbe;
     if (dano === 0) {
       vivos.push(e);
       continue;

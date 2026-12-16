@@ -1,6 +1,6 @@
 import type { Evento } from './eventos.ts';
 import { robarMano } from './mazo.ts';
-import { hordaVencida, pasoAvalancha } from './avalancha.ts';
+import { DANO_FIEBRE, hordaVencida, pasoAvalancha } from './avalancha.ts';
 import type { ErrorResolucion } from './oleadas.ts';
 import { dentro } from './rejilla.ts';
 import { crearRonda } from './ronda.ts';
@@ -14,7 +14,14 @@ import type { Config, ErrorConfig, Estado, Resultado } from './tipos.ts';
 export type Accion =
   | { readonly tipo: 'Colocar'; readonly indiceMano: number; readonly x: number; readonly y: number }
   | { readonly tipo: 'Deshacer' }
-  | { readonly tipo: 'Confirmar' };
+  | {
+      readonly tipo: 'Confirmar';
+      /**
+       * Tirada en fiebre (modo Avalancha): cada derrumbe de la celda de un enemigo le quita `DANO_FIEBRE` vidas en
+       * lugar de 1. Sin efecto fuera del modo Avalancha. Quién la gana lo decide el cliente (el compás).
+       */
+      readonly fiebre?: boolean;
+    };
 
 /** Motivo de una acción ilegal. Se comprueban en este orden: fase, índice, grano, celda, deshacer y mano. */
 export type MotivoIlegal =
@@ -59,7 +66,7 @@ export function aplicar(estado: Estado, accion: Accion): Resultado<Paso, ErrorAc
     case 'Deshacer':
       return deshacer(estado);
     case 'Confirmar':
-      return confirmar(estado);
+      return confirmar(estado, accion.fiebre === true);
   }
 }
 
@@ -99,7 +106,7 @@ function deshacer(estado: Estado): Resultado<Paso, ErrorAccion> {
 }
 
 /** Resuelve la tirada (pasos 1 a 4) y evalúa su fin (paso 5): victoria, derrota o mano nueva. */
-function confirmar(estado: Estado): Resultado<Paso, ErrorAccion> {
+function confirmar(estado: Estado, fiebre: boolean): Resultado<Paso, ErrorAccion> {
   if (estado.mano.length === 0 || estado.mano.some((g) => g.celda === null)) return ilegal('ManoIncompleta');
   const resolucion = resolverTirada(estado);
   if (!resolucion.ok) return resolucion;
@@ -117,7 +124,7 @@ function confirmar(estado: Estado): Resultado<Paso, ErrorAccion> {
 
   const { horda } = estado.config;
   if (horda !== undefined && estado.avalancha !== undefined) {
-    const paso = pasoAvalancha(horda, estado.avalancha, r.celdas, r.derrumbesPorCelda);
+    const paso = pasoAvalancha(horda, estado.avalancha, r.celdas, r.derrumbesPorCelda, fiebre ? DANO_FIEBRE : 1);
     const tras: Estado = { ...resuelto, celdas: paso.celdas, avalancha: paso.avalancha };
     const eventos = [...r.eventos, ...paso.eventos];
     // Modo Avalancha: gana al acabar con la horda; pierde sin vidas o, por si acaso, sin tiradas.

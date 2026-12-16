@@ -380,3 +380,5 @@ Resultado con 200 partidas por ronda:
 | 5 | cargador | 0 % | 0 % | 0.0 |
 | 5 | avaro | 0 % | 2 % | 0.0 |
 | 5 | aleatorio | 0 % | 0 % | 0.0 |
+
+**Fiebre (2026-12-16).** `Confirmar` acepta `fiebre: true`, que dobla el daño de los derrumbes a los bichos (`DANO_FIEBRE`). La fiebre la gana la persona soltando fichas al compás, en el cliente; los bots no la usan, así que la corrida de `avalancha` da exactamente la tabla de arriba (cazador 100/100/94/66/45 %). La fiebre hace las rondas más fáciles para quien juega a ritmo; si las rondas 4 y 5 resultan cortas en las pruebas con personas, se puede subir su horda.

@@ -2,6 +2,7 @@
 // la cascada, y traduce clics, toques y teclas a llamadas al controlador puro. No decide nada del juego.
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
+import { DANO_FIEBRE } from '@pila/core';
 import type { Estado, Evento, IdPoder, Resultado, TipoGrano } from '@pila/core';
 import { MODO_NORMAL, construirCascada, cotaPuntosVivos, modoGuiado } from './cascada.ts';
 import type { Cuadro, Etiqueta, Popup } from './cascada.ts';
@@ -83,6 +84,8 @@ import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
 import { GOLPE_INICIAL, pasarTiempo, registrarGolpes, zoomActual } from './golpeSeco.ts';
 import type { EstadoGolpe } from './golpeSeco.ts';
+import { bpmDeRonda, FIEBRE, fiebreLlena, notaDe, pulso, salto, sumarFiebre } from './compas.ts';
+import type { Nota } from './compas.ts';
 import { opcionesFin } from './opcionesFin.ts';
 import type { OpcionFin } from './opcionesFin.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
@@ -157,6 +160,10 @@ export type OpcionesEscena = {
   readonly alSenal?: (s: Senal) => void;
   /** Se llama al colocar un grano. */
   readonly alColocar?: () => void;
+  /** Cada pulso del compás (modo Avalancha), con si es el primero del compás de 4 y si la fiebre está llena. */
+  readonly alPulso?: (fuerte: boolean, fiebre: boolean) => void;
+  /** La nota de una ficha soltada con el compás: `perfecto`, `bien` o `null` si cayó lejos del pulso. */
+  readonly alNota?: (nota: Nota | null) => void;
   /** El sonido: si está silenciado y cómo alternarlo (botón del sonido). Sin esta opción no hay botón. */
   readonly sonido?: { readonly silenciado: () => boolean; readonly alternar: () => void };
 };
@@ -176,6 +183,8 @@ type Animacion = {
   /** Sonidos y vibraciones de la cascada, y el instante de la cascada hasta el que ya sonaron. */
   readonly partitura: readonly Senal[];
   readonly sonadoHasta: number;
+  /** Vidas que quita cada derrumbe a un bicho en esta cascada: `DANO_FIEBRE` si la tirada fue en fiebre, si no 1. */
+  readonly danoPorGolpe?: number;
 };
 
 const manoCompleta = (estado: Estado): boolean => estado.mano.length > 0 && estado.mano.every((g) => g.celda !== null);
@@ -212,6 +221,12 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaMano = new Container();
   const capaPopups = new Container();
   const capaFin = new Container();
+  /** El compás: la barra de fiebre sobre el tablero y las notas («¡Perfecto!») que flotan sobre las fichas soltadas. */
+  const capaRitmo = new Container();
+  const barraFiebre = new Graphics();
+  const textoFiebre = new Text({ text: TEXTOS.fiebre, style: { fontFamily: TEMA.tipografia.familia, fontWeight: 'bold', fontSize: 14, fill: TEMA.ritmo.fiebre } });
+  textoFiebre.anchor.set(1, 1);
+  capaRitmo.addChild(barraFiebre, textoFiebre);
   /** La ficha que se arrastra desde la mano, por encima del tablero y de la mano. */
   const capaArrastre = new Container();
   /** El relleno del botón Confirmar durante la cuenta atrás de la confirmación automática (se actualiza en cada cuadro). */
@@ -220,7 +235,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const capaAyuda = new Container();
   const narracion = crearNarracion();
   const bandaSuperior = crearBandaSuperior();
-  app.stage.addChild(capaTablero, capaCargadas, capaEnemigos, capaMano, barraAutoconfirmar, capaArrastre, capaPopups, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
+  app.stage.addChild(capaTablero, capaCargadas, capaEnemigos, capaMano, barraAutoconfirmar, capaArrastre, capaPopups, capaRitmo, capaFin, bandaSuperior.contenedor, narracion.texto, capaAyuda);
   app.stage.eventMode = 'static';
   app.stage.hitArea = app.screen;
   const mostrarPopups = crearReservaPopups(capaPopups, MAXIMO_POPUPS);
@@ -296,7 +311,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (ui === undefined) return 0;
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
     const derrotados = ui.estado.avalancha?.derrotados;
-    if (derrotados !== undefined) return derrotados + describirEnemigos(ui.estado, cuadro).filter((e) => e.caido).length;
+    if (derrotados !== undefined) return derrotados + describirEnemigos(ui.estado, cuadro, new Map(), animacion?.danoPorGolpe ?? 1).filter((e) => e.caido).length;
     return puntosMostrados(ui.estado.puntos, cuadro, ui.estado.puntos);
   };
 
@@ -307,6 +322,52 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const clave = JSON.stringify([u.estado.mano, u.seleccionado, candidata, u.estado.tiradasRestantes]);
     if (prevision?.clave !== clave) prevision = { clave, dano: preverDano(u.estado, u.seleccionado, candidata) };
     return prevision.dano;
+  };
+
+  /** Carga de la fiebre (de 0 a `FIEBRE.llena`), el último pulso que sonó y las notas que flotan. */
+  let fiebre = 0;
+  let ultimoPulso = -1;
+  let notas: { readonly texto: Text; readonly nacio: number; readonly y: number }[] = [];
+  /** Si el compás corre: en el modo Avalancha. */
+  const conCompas = (): boolean => ui?.estado.avalancha !== undefined;
+  const bpm = (): number => bpmDeRonda(partida?.ronda ?? 1);
+  /** Una nota que flota sobre `centro` y se desvanece. */
+  const soltarNota = (texto: string, centro: Punto, color: number, tamano: number): void => {
+    const t = new Text({ text: texto, style: { fontFamily: TEMA.tipografia.familia, fontWeight: 'bold', fontSize: tamano, fill: color, stroke: { color: 0x000000, width: 4 } } });
+    t.anchor.set(0.5);
+    t.position.set(centro.x, centro.y);
+    capaRitmo.addChild(t);
+    notas.push({ texto: t, nacio: reloj, y: centro.y });
+  };
+  /** Mueve y apaga las notas y dibuja la barra de fiebre (latiendo con el pulso cuando está llena). */
+  const dibujarRitmo = (fase: number): void => {
+    const vida = TEMA.ritmo.notaMs;
+    notas = notas.filter((n) => {
+      const u = (reloj - n.nacio) / vida;
+      if (u >= 1) {
+        n.texto.destroy();
+        return false;
+      }
+      n.texto.y = n.y - u * 40;
+      n.texto.alpha = 1 - u * u;
+      n.texto.scale.set(1 + 0.4 * (1 - u) ** 4);
+      return true;
+    });
+    barraFiebre.clear();
+    textoFiebre.visible = false;
+    if (!conCompas() || tablero === undefined) return;
+    const r = tablero.tablero;
+    const alto = Math.max(5, tablero.celda * 0.08);
+    const y = r.y - alto - Math.max(4, tablero.hueco);
+    const llena = fiebreLlena(fiebre);
+    const latido = llena ? 1 - fase : 0;
+    barraFiebre.roundRect(r.x, y, r.ancho, alto, alto / 2).fill({ color: TEMA.ritmo.fondoBarra });
+    barraFiebre.roundRect(r.x, y, (r.ancho * fiebre) / FIEBRE.llena, alto, alto / 2).fill({ color: llena ? TEMA.ritmo.fiebre : TEMA.ritmo.carga, alpha: 0.75 + 0.25 * latido });
+    if (llena) {
+      textoFiebre.visible = true;
+      textoFiebre.position.set(r.x + r.ancho, y - 2);
+      textoFiebre.scale.set(1 + 0.15 * latido);
+    }
   };
 
   /** Congelado y zoom de los golpes a los bichos durante la cascada en curso. */
@@ -321,7 +382,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
     const marcha = animacion === null || animacion.repeticion ? null : animacion.rep.cascada.marcha;
     // Durante la marcha (no en las repeticiones), los bichos van de su celda de antes a la del estado nuevo.
-    let lista = describirEnemigos(ui.estado, cuadro, animacion === null ? danoPrevisto(ui) : new Map());
+    let lista = describirEnemigos(ui.estado, cuadro, animacion === null ? danoPrevisto(ui) : new Map(), animacion?.danoPorGolpe ?? 1);
     if (animacion !== null && marcha !== null && cuadro !== null) {
       if (cuadro.marcha !== null) lista = describirMarcha(ui.estado, animacion.final.estado, marcha, cuadro.marcha);
       else if (cuadro.tMs >= marcha.inicio + marcha.duracion) lista = describirEnemigos(animacion.final.estado);
@@ -330,7 +391,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (animacion !== null && !animacion.repeticion && cuadro !== null && cuadro.marcha === null && (marcha === null || cuadro.tMs < marcha.inicio)) {
       golpe = registrarGolpes(golpe, { dano: vidaTotal() - lista.reduce((s, e) => s + e.vida, 0), caidos: lista.filter((e) => e.caido).length });
     }
-    if (lista.length > 0) capaEnemigos.addChild(dibujarEnemigos(tablero, lista, reloj));
+    // Mientras se coloca, los bichos saltan al compás.
+    const altura = animacion === null && conCompas() ? salto(pulso(reloj, bpm()).fase) : 0;
+    if (lista.length > 0) capaEnemigos.addChild(dibujarEnemigos(tablero, lista, reloj, altura));
     capaEnemigos.position.copyFrom(capaTablero.position);
     capaEnemigos.scale.copyFrom(capaTablero.scale);
   };
@@ -500,7 +563,21 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   /** Aplica un paso del controlador: un error se muestra como mensaje; si no, cambia el estado. Siempre redibuja. */
   const ejecutar = (paso: Resultado<PasoInterfaz, ErrorControlador>): void => {
     if (paso.ok) {
-      if (ui !== undefined && paso.valor.ui.estado.ordenColocacion.length > ui.estado.ordenColocacion.length) opciones.alColocar?.();
+      if (ui !== undefined && paso.valor.ui.estado.ordenColocacion.length > ui.estado.ordenColocacion.length) {
+        opciones.alColocar?.();
+        // Con el compás, la ficha soltada cerca del pulso suma a la fiebre y lo dice sobre su celda.
+        const indice = paso.valor.ui.estado.ordenColocacion.at(-1);
+        const celda = indice === undefined ? null : (paso.valor.ui.estado.mano[indice]?.celda ?? null);
+        if (conCompas() && celda !== null && tablero !== undefined) {
+          const nota = notaDe(reloj, bpm());
+          const antes = fiebreLlena(fiebre);
+          fiebre = sumarFiebre(fiebre, nota);
+          const centro = aPixeles(tablero, celda.x, celda.y);
+          if (nota !== null) soltarNota(nota === 'perfecto' ? TEXTOS.perfecto : TEXTOS.bien, centro, nota === 'perfecto' ? TEMA.ritmo.perfecto : TEMA.ritmo.bien, nota === 'perfecto' ? 22 : 17);
+          opciones.alNota?.(nota);
+          if (!antes && fiebreLlena(fiebre)) soltarNota(TEXTOS.fiebreLista, { x: tablero.tablero.x + tablero.tablero.ancho / 2, y: tablero.tablero.y + tablero.tablero.alto / 2 }, TEMA.ritmo.fiebre, 30);
+        }
+      }
       ui = paso.valor.ui;
       mensaje = null;
     } else {
@@ -568,7 +645,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   /** Confirma la tirada y empieza su cascada; un error del controlador o de la cascada se muestra como mensaje. */
   const intentarConfirmar = (actual: EstadoInterfaz): void => {
-    const paso = confirmar(actual);
+    // Con la fiebre llena, esta tirada va en fiebre (doble daño a los bichos) y la barra se vacía.
+    const enFiebre = conCompas() && fiebreLlena(fiebre);
+    const paso = confirmar(actual, enFiebre);
+    if (paso.ok && enFiebre) {
+      fiebre = 0;
+      if (tablero !== undefined) soltarNota(TEXTOS.fiebre, { x: tablero.tablero.x + tablero.tablero.ancho / 2, y: tablero.tablero.y + tablero.tablero.alto / 2 }, TEMA.ritmo.fiebre, 36);
+    }
     if (!paso.ok) {
       ejecutar(paso);
       return;
@@ -598,6 +681,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       candidata: ultimaCascada(actual, eventos),
       partitura: partitura(cascada.valor, bichos),
       sonadoHasta: -1,
+      danoPorGolpe: enFiebre ? DANO_FIEBRE : 1,
     };
     mensaje = null;
     celdaRaton = null;
@@ -621,6 +705,14 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
 
   app.ticker.add((ticker: Ticker) => {
     reloj += ticker.deltaMS;
+    // El compás: suena cada pulso mientras se juega o se anima (no con la ayuda ni en el fin).
+    const compas = pulso(reloj, bpm());
+    if (compas.indice !== ultimoPulso) {
+      ultimoPulso = compas.indice;
+      const f = fase();
+      if (conCompas() && !ayudaAbierta && (f === 'jugando' || f === 'animando')) opciones.alPulso?.(compas.indice % 4 === 0, fiebreLlena(fiebre));
+    }
+    dibujarRitmo(compas.fase);
     dibujarEnemigosActuales();
     const { cargada, medidor: estiloMedidor } = TEMA.indicadores;
     capaCargadas.alpha = cargada.alfaMinima + (cargada.alfaMaxima - cargada.alfaMinima) * intensidadPulso(reloj, cargada.periodoMs);
@@ -966,6 +1058,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   return {
     mostrarRonda: (ronda) => {
       ui = ronda.ui;
+      // La fiebre dura toda la partida; una partida nueva (o la práctica) empieza vacía.
+      if (ronda.partida === null || ronda.partida.ronda === 1 || partida === null || ronda.partida.semilla !== partida.semilla) fiebre = 0;
       partida = ronda.partida;
       animacion = null;
       ultima = null;
@@ -1373,7 +1467,7 @@ function dibujarCaida(centro: Punto, radio: number, u: number, color: number): G
   return g;
 }
 
-function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number): Container {
+function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], reloj: number, altura = 0): Container {
   const estilo = TEMA.enemigos;
   const contenedor = new Container();
   for (const e of enemigos) {
@@ -1388,9 +1482,10 @@ function dibujarEnemigos(d: Disposicion, enemigos: readonly EnemigoDescrito[], r
     g.alpha = e.opacidad;
     const agitar = e.golpe * radio * 0.18 * Math.sin(reloj / 18);
     // El golpe lo empuja hacia atrás (arriba, contra su avance) y lo aplasta un poco.
+    // El salto al compás: sube y, al caer, se aplasta un poco (más ancho que alto el cuerpo no cambia: solo el radio).
     const cx = centro.x + agitar;
-    const cy = centro.y - e.golpe * e.golpe * radio * 0.35;
-    const r = radio * (1 + 0.12 * e.golpe);
+    const cy = centro.y - e.golpe * e.golpe * radio * 0.35 - altura * radio * 0.32;
+    const r = radio * (1 + 0.12 * e.golpe + 0.06 * altura);
     const tipo = estilo.tipos[e.tipo];
     if (e.peligro) {
       const latido = intensidadPulso(reloj, estilo.periodoPeligroMs);

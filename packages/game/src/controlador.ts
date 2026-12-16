@@ -109,8 +109,8 @@ export function deshacerDesdeFicha(ui: EstadoInterfaz, indice: number): Resultad
  * índice sin colocar de la mano nueva, o ninguno si la ronda terminó. Los errores del núcleo (`ManoIncompleta`,
  * `ResolucionNoTermino`…) se devuelven tal cual.
  */
-export function confirmar(ui: EstadoInterfaz): Resultado<PasoConfirmar, ErrorControlador> {
-  const paso = aplicar(ui.estado, { tipo: 'Confirmar' });
+export function confirmar(ui: EstadoInterfaz, fiebre = false): Resultado<PasoConfirmar, ErrorControlador> {
+  const paso = aplicar(ui.estado, fiebre ? { tipo: 'Confirmar', fiebre: true } : { tipo: 'Confirmar' });
   if (!paso.ok) return paso;
   const { estado, eventos } = paso.valor;
   return { ok: true, valor: { ui: { estado, seleccionado: primeroSinColocar(estado) }, eventos, estadoAntes: ui.estado } };

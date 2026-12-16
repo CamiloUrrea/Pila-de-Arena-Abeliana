@@ -42,6 +42,11 @@ export const TEXTOS = {
   /** Las opciones del fin de una partida perdida que aún puede revivir. */
   revivir: { nombre: 'Revivir', descripcion: (ronda: number) => `Vuelve a jugar la ronda ${ronda} desde el principio (una vez por partida)` },
   nuevaPartidaOpcion: { nombre: 'Nueva partida', descripcion: 'Empieza otra vez desde la ronda 1' },
+  /** El compás: las notas de las fichas soltadas a tiempo y la fiebre. */
+  perfecto: '¡PERFECTO!',
+  bien: 'BIEN',
+  fiebre: '¡FIEBRE!',
+  fiebreLista: '¡FIEBRE LISTA!',
   /** Pistas en contexto de las primeras tiradas, en lugar de abrir la ayuda: una por cascada vista. */
   pistasInicio: [
     (umbral: number, tactil: boolean): string =>

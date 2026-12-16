@@ -272,6 +272,15 @@ export type Tema = {
     readonly narracion: number;
   };
   /** Enemigos del modo Avalancha: cuerpo por tipo, ojos, vida, destello al recibir un golpe y aviso de peligro. */
+  /** El compás: colores de las notas y de la barra de fiebre, y lo que tarda una nota en desvanecerse. */
+  readonly ritmo: {
+    readonly perfecto: number;
+    readonly bien: number;
+    readonly carga: number;
+    readonly fiebre: number;
+    readonly fondoBarra: number;
+    readonly notaMs: number;
+  };
   readonly enemigos: {
     readonly tipos: Readonly<Record<'escarabajo' | 'caparazon' | 'avispa', { readonly cuerpo: number; readonly borde: number }>>;
     /** Tamaño del cuerpo, en fracción del lado de la celda. */
@@ -409,6 +418,7 @@ export const TEMA: Tema = {
     boton: { fondo: 0x22144d, texto: 0xf5f0ff },
     narracion: 0xffe600,
   },
+  ritmo: { perfecto: 0xffe14d, bien: 0x7fe8ff, carga: 0xff9f43, fiebre: 0xff4d6d, fondoBarra: 0x2a2350, notaMs: 650 },
   enemigos: {
     tipos: {
       escarabajo: { cuerpo: 0x2b1b5e, borde: 0xb388ff },

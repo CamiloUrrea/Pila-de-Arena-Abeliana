@@ -68,6 +68,7 @@ const SUPERFICIE = [
   'esIdEnemigo',
   'CURVA_AVALANCHA',
   'leerHorda',
+  'DANO_FIEBRE',
   'accionesLegales',
   'aplicar',
   'aplicarAdiciones',

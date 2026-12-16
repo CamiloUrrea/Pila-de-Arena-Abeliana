@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { ENEMIGOS, IDS_ENEMIGO, accionesLegales, aplicar, crearRonda, deserializar, serializar, validarConfig, validarEstado } from '../src/index.ts';
-import { pasoAvalancha } from '../src/avalancha.ts';
+import { DANO_FIEBRE, pasoAvalancha } from '../src/avalancha.ts';
 import type { Accion, Config, Estado, Evento, Horda, IdEnemigo } from '../src/index.ts';
 
 const BASE: Config = {
@@ -122,6 +122,33 @@ describe('Avalancha: daño, avance y fin', () => {
     ]);
     expect(p.avalancha.enemigos).toEqual([]);
     expect(p.avalancha.derrotados).toBe(1);
+  });
+
+  it('en fiebre, cada derrumbe quita DANO_FIEBRE vidas', () => {
+    const derrumbes = [
+      [0, 0, 0],
+      [0, 1, 0],
+      [0, 0, 0],
+    ];
+    const caparazon = a0([{ id: 1, tipo: 'caparazon', x: 1, y: 1, vida: 5, espera: 1 }]);
+    expect(pasoAvalancha(horda, caparazon, vacia, derrumbes, DANO_FIEBRE).eventos[0]).toEqual({ tipo: 'EnemigoDanado', id: 1, x: 1, y: 1, dano: DANO_FIEBRE, vida: 5 - DANO_FIEBRE });
+    expect(pasoAvalancha(horda, caparazon, vacia, derrumbes).eventos[0]).toMatchObject({ dano: 1 });
+  });
+
+  it('Confirmar con fiebre solo cambia el daño: sin derrumbes sobre bichos, el resultado es el mismo', () => {
+    const { estado } = crear(conHorda({ vidas: 3, llegadas: [['escarabajo'], [], ['escarabajo']] }));
+    let e = estado;
+    for (let i = 0; i < e.mano.length; i++) {
+      const p = aplicar(e, { tipo: 'Colocar', indiceMano: i, x: 0, y: BASE.lado - 1 });
+      if (!p.ok) throw new Error('no');
+      e = p.valor.estado;
+    }
+    const normal = aplicar(e, { tipo: 'Confirmar' });
+    const fiebre = aplicar(e, { tipo: 'Confirmar', fiebre: true });
+    if (!normal.ok || !fiebre.ok) throw new Error('no');
+    const danados = normal.valor.eventos.filter((ev) => ev.tipo === 'EnemigoDanado');
+    if (danados.length === 0) expect(fiebre.valor.estado).toEqual(normal.valor.estado);
+    for (const ev of fiebre.valor.eventos) if (ev.tipo === 'EnemigoDanado') expect(ev.dano % DANO_FIEBRE).toBe(0);
   });
 
   it('avanza aplanando su celda nueva; el caparazón espera una tirada entre pasos', () => {

@@ -38,6 +38,7 @@ export type { CampoPoder, DefinicionPoder, EfectoPoder, IdPoder } from './data/p
 // Enemigos del modo Avalancha, como datos.
 export { ENEMIGOS, IDS_ENEMIGO, esIdEnemigo } from './data/enemigos.ts';
 export { CURVA_AVALANCHA, leerHorda } from './data/curva-avalancha.ts';
+export { DANO_FIEBRE } from './avalancha.ts';
 
 // Tipos.
 export type { ErrorResolucion } from './oleadas.ts';

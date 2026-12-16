@@ -205,7 +205,7 @@ clásica sigue igual cuando la configuración no trae `horda`.
   tirada), caparazón (5, 1 fila cada 2 tiradas) y avispa (1, 2 filas cada tirada). El estado añade `avalancha`
   (vidas, turno, enemigos, pendientes, contadores y el flujo de azar `horda`).
 - **Tras cada tirada** (después de los pasos 1 a 4 de la resolución, con la rejilla ya estable):
-  1. Daño: cada enemigo pierde una vida por cada derrumbe de su celda en la tirada; con 0 o menos, cae.
+  1. Daño: cada enemigo pierde una vida por cada derrumbe de su celda en la tirada (`DANO_FIEBRE` = 2 vidas si la tirada se confirma con `{ tipo: 'Confirmar', fiebre: true }`; quién gana la fiebre lo decide el cliente con su compás); con 0 o menos, cae.
   2. Avance: de abajo arriba y de izquierda a derecha, cada enemigo al que le toca baja sus filas sin atravesar a otro
      y **aplana** su celda nueva (la deja en 0 granos). El que sale por abajo quita una vida al jugador.
   3. Llegadas: los pendientes y los de `llegadas[turno]` entran por la fila de arriba en columnas libres elegidas con

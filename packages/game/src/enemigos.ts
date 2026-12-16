@@ -30,12 +30,13 @@ export type EnemigoDescrito = {
 
 /**
  * Los enemigos de `estado` (ninguno fuera del modo Avalancha), con la vida y los golpes del cuadro de la cascada en
- * curso, si lo hay.
+ * curso, si lo hay; cada golpe quita `danoPorGolpe` vidas (2 en una tirada en fiebre).
  */
 export function describirEnemigos(
   estado: Estado,
   cuadro: Cuadro | null = null,
   prevision: ReadonlyMap<number, { readonly dano: number; readonly cae: boolean }> = new Map(),
+  danoPorGolpe = 1,
 ): EnemigoDescrito[] {
   const a = estado.avalancha;
   if (a === undefined) return [];
@@ -45,7 +46,7 @@ export function describirEnemigos(
   return a.enemigos.map((e) => {
     const def = ENEMIGOS[e.tipo];
     const clave = `${e.x},${e.y}`;
-    const vida = Math.max(0, e.vida - (golpes.get(clave) ?? 0));
+    const vida = Math.max(0, e.vida - (golpes.get(clave) ?? 0) * danoPorGolpe);
     const progreso = impactos.get(clave);
     return {
       id: e.id,

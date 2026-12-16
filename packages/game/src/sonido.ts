@@ -15,6 +15,10 @@ export type Sonido = {
   fin(ganada: boolean): void;
   /** Un grano colocado: un clic suave. */
   colocar(): void;
+  /** Un pulso del compás: bombo en el primero de cada 4, platillo cerrado en los demás; con la fiebre llena, más agudo. */
+  pulso(fuerte: boolean, fiebre: boolean): void;
+  /** La nota de una ficha soltada con el compás: una campanita, más brillante en un perfecto. */
+  nota(nota: 'perfecto' | 'bien' | null): void;
   /** Activa o silencia el sonido (la vibración sigue). */
   silenciar(silencio: boolean): void;
   readonly silenciado: () => boolean;
@@ -78,6 +82,17 @@ export function crearSonido(ventana: Window & typeof globalThis): Sonido {
   const semitono = (base: number, s: number): number => base * 2 ** (s / 12);
 
   return {
+    pulso: (fuerte, fiebre) => {
+      if (fuerte) nota('sine', fiebre ? 110 : 82, 0.16, 0.22, 40);
+      else ruido(0.035, fiebre ? 0.09 : 0.05, fiebre ? 9000 : 6000);
+    },
+    nota: (n) => {
+      if (n === null) return;
+      const base = n === 'perfecto' ? 1046.5 : 784;
+      nota('triangle', base, 0.12, 0.12);
+      if (n === 'perfecto') nota('triangle', base * 1.5, 0.16, 0.09, base * 1.5, 0.05);
+      vibrar(n === 'perfecto' ? 18 : null);
+    },
     tocar(s) {
       vibrar(vibracionDe(s));
       switch (s.tipo) {

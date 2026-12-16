@@ -134,6 +134,8 @@ async function arrancar(): Promise<void> {
     },
     alSenal: (senal) => sonido.tocar(senal),
     alColocar: () => sonido.colocar(),
+    alPulso: (fuerte, fiebre) => sonido.pulso(fuerte, fiebre),
+    alNota: (n) => sonido.nota(n),
     sonido: { silenciado: sonido.silenciado, alternar: alternarSonido },
     alContinuar: j.alContinuar,
     alCopiar: () => void j.alCopiar(),
