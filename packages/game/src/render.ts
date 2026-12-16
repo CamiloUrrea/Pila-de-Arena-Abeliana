@@ -15,17 +15,26 @@ import {
 } from './controlador.ts';
 import type { ErrorControlador, EstadoInterfaz, PasoInterfaz } from './controlador.ts';
 import {
+  ESCALA_TITULO,
   botonConfirmarEn,
   botonDeshacerEn,
   botonAyudaEn,
   botonContinuarEn,
+  botonReanudarEn,
+  botonRepetirEn,
+  botonRepetirFinEn,
+  botonRitmoEn,
+  celdaCercanaEn,
   celdaEn,
   disponerAyuda,
   disponerFichasTiradas,
+  disponerFinDeRonda,
   disponerIndicadores,
-  disponerNarracion,
   disponerPantalla,
+  disponerReanudar,
   fichaEn,
+  tamanoLinea,
+  tamanoTexto,
   trayectoPunto,
 } from './disposicion.ts';
 import type {
@@ -34,10 +43,13 @@ import type {
   DisposicionFinDeRonda,
   DisposicionIndicadores,
   DisposicionMano,
+  DisposicionReanudar,
   Punto,
   Rect,
 } from './disposicion.ts';
 import { accionDeTecla, sueltaAceleracion } from './entrada.ts';
+import { SIN_GESTO, acelera, avanzarGesto, celdaDeGesto, empezarGesto, moverGesto, soltarGesto } from './gestos.ts';
+import type { Gesto } from './gestos.ts';
 import type { AccionTecla } from './entrada.ts';
 import { accionContinuar, esFinDeRonda, faseDeFlujo, interpretarAceptar, interpretarAyuda, interpretarEspacio, permitida } from './flujo.ts';
 import type { Continuacion, EscenaJuego, InfoSesion } from './juego.ts';
@@ -56,17 +68,18 @@ import { CASCADA, LADO_MAXIMO } from './parametros.ts';
 import { calcularPrevistasConCandidata } from './previsualizacion.ts';
 import { avanzar, crearReproductor, cuadroActual, ritmoEfectivo, saltar, terminado } from './reproductor.ts';
 import type { Reproductor } from './reproductor.ts';
-import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo } from './ritmo.ts';
+import { RITMO_POR_DEFECTO, formatearRitmo, siguienteRitmo, siguienteRitmoBoton } from './ritmo.ts';
 import { TEMA } from './tema.ts';
 import type { AspectoBoton } from './tema.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
-import type { ContextoFin, TextosAyuda, TextosFinDeRonda } from './textos.ts';
+import type { ContextoFin, Entrada, OfertaReanudar, TextosAyuda, TextosFinDeRonda, TextosReanudar } from './textos.ts';
 import {
   TEXTOS,
   describirAyuda,
   describirError,
   describirFinDeRonda,
   describirGrano,
+  describirReanudar,
   formatearPuntos,
   lineaInformacion,
   lineasMazo,
@@ -96,12 +109,19 @@ export type OpcionesEscena = {
    */
   readonly temblor?: boolean;
   /**
+   * Si se empieza con las pistas de una pantalla táctil (por ejemplo, con `(pointer: coarse)`). Después cambian con el
+   * último puntero usado: un ratón vuelve a las de teclado y un dedo o un lápiz, a las táctiles.
+   */
+  readonly tactil?: boolean;
+  /**
    * Se llama cuando el jugador pulsa continuar en un fin (otra ronda en práctica, siguiente ronda o nueva partida);
    * quien crea la escena crea la ronda y la muestra con `mostrarRonda`.
    */
   readonly alContinuar: (continuacion: Continuacion) => void;
-  /** Se llama con los eventos de cada `Confirmar` aceptado. */
-  readonly alConfirmar?: (eventos: readonly Evento[]) => void;
+  /** Se llama con los eventos de cada `Confirmar` aceptado y el estado del núcleo tras él. */
+  readonly alConfirmar?: (eventos: readonly Evento[], estado: Estado) => void;
+  /** Se llama cuando la persona contesta al panel de la partida guardada (`ofrecerReanudar`). */
+  readonly alRetomar?: (eleccion: 'continuar' | 'nueva') => void;
   /** Se llama con cada Deshacer aceptado, también el de una ficha. */
   readonly alDeshacer?: () => void;
   /** Se llama una vez por ronda, con el estado final, cuando se llega al fin de ronda (tras su última cascada). */
@@ -150,7 +170,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const app = new Application();
   await app.init({
     background: TEMA.colores.fondo,
-    resizeTo: window,
+    // El contenedor ya descuenta las zonas seguras de la pantalla (muescas y barras del sistema; ver index.html).
+    resizeTo: contenedor,
     resolution: window.devicePixelRatio,
     autoDensity: true,
     antialias: true,
@@ -198,12 +219,20 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   let ayudaAbierta = false;
   /** La última cascada con alguna explosión, para verla otra vez con R; solo en memoria y solo de la ronda en curso. */
   let ultima: UltimaCascada | null = null;
+  /** La partida guardada que se ofrece retomar; mientras no sea `null`, su panel tapa todo lo demás. */
+  let reanudar: OfertaReanudar | null = null;
   let fin: DisposicionFinDeRonda | undefined;
   /** Puntos que muestra el relleno del medidor, suavizados hacia `puntosMostrados`. */
   let medidor = 0;
   /** Tiempo de reloj acumulado por el ticker, para el pulso de las celdas cargadas. */
   let reloj = 0;
   let indicadores: DisposicionIndicadores | undefined;
+  /** Las pistas que se muestran: de teclado y ratón, o de toques. Cambian con el último puntero usado. */
+  let entrada: Entrada = opciones.tactil === true ? 'tactil' : 'teclado';
+  /** El gesto de puntero en curso (`gestos.ts`): mantener para acelerar, o arrastrar la vista previa con el dedo. */
+  let gesto: Gesto = SIN_GESTO;
+  /** Si el último `pointerup` ya hizo algo: el `pointertap` que lo sigue se ignora. */
+  let toqueConsumido = false;
 
   const vaciar = (capa: Container): void => {
     for (const hijo of capa.removeChildren()) hijo.destroy({ children: true });
@@ -217,7 +246,11 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
           partida,
           ayuda: ayudaAbierta,
           repeticion: animacion?.repeticion ?? false,
+          reanudar: reanudar !== null,
         });
+
+  /** Si la cascada va acelerada: con Espacio mantenido o con el dedo (o el botón del ratón) pulsado sobre ella. */
+  const acelerandoAhora = (): boolean => acelerando || acelera(gesto);
 
   /** Puntos que debe mostrar el medidor: durante una cascada suben al terminar cada oleada. */
   const objetivoMedidor = (): number => {
@@ -243,18 +276,18 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     if (ui === undefined || tablero === undefined || indicadores === undefined || info === undefined) return;
     const cuadro = animacion === null ? null : cuadroActual(animacion.rep);
     const textoRitmo =
-      cuadro !== null && acelerando
-        ? TEXTOS.ritmoAcelerado(formatearRitmo(ritmo), formatearRitmo(CASCADA.factorAcelerar))
+      cuadro !== null && acelerandoAhora()
+        ? TEXTOS.ritmoAcelerado(formatearRitmo(ritmo), formatearRitmo(CASCADA.factorAcelerar), entrada)
         : TEXTOS.ritmo(formatearRitmo(ritmo));
     // Mientras se repite la última cascada, la banda lo dice en el sitio del texto de la partida.
-    const banda = animacion?.repeticion === true ? TEXTOS.repeticion : sesion.banda;
+    const aviso = entrada === 'tactil' ? TEXTOS.repeticionTactil : TEXTOS.repeticion;
+    const banda = animacion?.repeticion === true ? aviso : sesion.banda;
     bandaSuperior.actualizar(indicadores, banda, textoRitmo, cuadro, info, medidor);
     // El temblor mueve el tablero; los puntos viajeros, que van al medidor, no.
     const paso = tablero.celda + tablero.hueco;
     const desplazamiento = temblor && cuadro !== null ? cuadro.temblor : { x: 0, y: 0 };
     capaTablero.position.set(desplazamiento.x * paso, desplazamiento.y * paso);
-    const zonaNarracion = disponerNarracion({ ancho: app.screen.width, alto: app.screen.height });
-    narracion.mostrar(cuadro?.narracion ?? null, zonaNarracion);
+    if (mano !== undefined) narracion.mostrar(cuadro?.narracion ?? null, mano.descripcion, mano.texto);
     if (cuadro === null) {
       mostrarPopups([], tablero, indicadores);
       return;
@@ -273,15 +306,17 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     dibujarAyuda();
     const { estado } = ui;
     const ventana = { ancho: app.screen.width, alto: app.screen.height };
+    const f = fase();
+    const repetible = f !== undefined && repeticionDisponible(f, ultima);
     // Toda la disposición sale del estado mostrado: al pasar a una ronda con otro lado, el tablero se rehace con él.
-    const pantalla = disponerPantalla(ventana, estado.config.lado, estado.mano.length);
+    const pantalla = disponerPantalla(ventana, estado.config.lado, estado.mano.length, repetible);
     tablero = pantalla.tablero;
     mano = pantalla.mano;
     indicadores = pantalla.indicadores;
     fin = pantalla.fin;
-    const jugando = fase() === 'jugando';
+    const jugando = f === 'jugando';
     vaciar(capaCargadas);
-    capaMano.addChild(dibujarMazo(pantalla.mazo, describirIndicadores(estado).mazo));
+    capaMano.addChild(dibujarMazo(pantalla.mazo, describirIndicadores(estado).mazo, mano.texto));
 
     if (animacion !== null) {
       // Durante la cascada se ve la mano que se confirmó, atenuada y sin botones activos.
@@ -295,11 +330,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
             narrada: animacion.rep.cascada.narrada,
             repetible: false,
             factorAcelerar: formatearRitmo(CASCADA.factorAcelerar),
+            entrada,
           }),
           error: false,
           bloqueada: true,
           confirmar: false,
           deshacer: false,
+          repetir: false,
         }),
       );
       dibujarCuadroActual();
@@ -310,14 +347,14 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     // Las celdas a un grano de caer, solo mientras se coloca: su contorno pulsa con el ticker.
     if (jugando) capaCargadas.addChild(dibujarCargadas(tablero, describirCeldas(estado.celdas, estado.config.umbral)));
     const seleccionado = ui.seleccionado === null ? undefined : estado.mano[ui.seleccionado];
-    const f = fase();
     const linea = lineaInformacion({
       mensaje,
       descripcion: seleccionado === undefined ? TEXTOS.manoCompleta : describirGrano(seleccionado.tipo),
       animando: false,
       narrada: false,
-      repetible: f !== undefined && repeticionDisponible(f, ultima),
+      repetible,
       factorAcelerar: formatearRitmo(CASCADA.factorAcelerar),
+      entrada,
     });
     capaMano.addChild(
       dibujarMano(mano, ui, {
@@ -326,14 +363,20 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
         bloqueada: !jugando,
         confirmar: manoCompleta(estado),
         deshacer: estado.ordenColocacion.length > 0,
+        repetir: jugando && repetible,
       }),
     );
     const contexto: ContextoFin =
       partida === null
         ? { modo: 'practica', sesion: sesion.linea }
         : { modo: 'partida', partida, resumen: sesion.resumen ?? RESUMEN_VACIO, sesion: sesion.linea };
-    const resultado = describirFinDeRonda(estado, contexto);
-    if (resultado !== null) capaFin.addChild(dibujarFinDeRonda(fin, resultado));
+    const resultado = describirFinDeRonda(estado, contexto, entrada);
+    if (resultado !== null) {
+      // Con sus textos, cada línea del fin ocupa lo que necesita; los botones del dibujo son los que se pulsan.
+      fin = disponerFinDeRonda(ventana, { conRepetir: repetible, conPista: entrada === 'teclado', lineas: resultado.lineas });
+      capaFin.addChild(dibujarFinDeRonda(fin, resultado, entrada === 'teclado'));
+    }
+    if (reanudar !== null) capaAyuda.addChild(dibujarPanelReanudar(disponerReanudar(ventana), describirReanudar(reanudar)));
     dibujarCuadroActual();
   };
 
@@ -343,8 +386,8 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     const ventana = { ancho: app.screen.width, alto: app.screen.height };
     capaAyuda.addChild(dibujarBoton(disponerIndicadores(ventana).ayuda, TEXTOS.botonAyuda, TEMA.ayuda.boton));
     if (!ayudaAbierta) return;
-    const textos = describirAyuda(ui.estado.config);
-    capaAyuda.addChild(dibujarPanelAyuda(disponerAyuda(ventana, textos.lineas.length), textos));
+    const textos = describirAyuda(ui.estado.config, entrada);
+    capaAyuda.addChild(dibujarPanelAyuda(disponerAyuda(ventana, textos), textos));
   };
 
   const abrirAyuda = (): void => {
@@ -439,7 +482,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       return;
     }
     const { estadoAntes, eventos } = paso.valor;
-    opciones.alConfirmar?.(eventos);
+    opciones.alConfirmar?.(eventos, paso.valor.ui.estado);
     // Desde que se confirma, la cascada anterior ya no se puede repetir; esta, si explota algo, cuando termine.
     ultima = null;
     const { lado, umbral, multiplicadorPorOleada } = estadoAntes.config;
@@ -461,6 +504,13 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     else dibujar();
   };
 
+  /** Cierra el panel de la partida guardada y avisa de la elección; con «nueva», el controlador muestra otra ronda. */
+  const contestarReanudar = (eleccion: 'continuar' | 'nueva'): void => {
+    reanudar = null;
+    dibujar();
+    opciones.alRetomar?.(eleccion);
+  };
+
   /** Salta al final de la cascada en curso. */
   const saltarAnimacion = (): void => {
     if (animacion === null) return;
@@ -472,8 +522,9 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     reloj += ticker.deltaMS;
     const { cargada, medidor: estiloMedidor } = TEMA.indicadores;
     capaCargadas.alpha = cargada.alfaMinima + (cargada.alfaMaxima - cargada.alfaMinima) * intensidadPulso(reloj, cargada.periodoMs);
-    // Mantener Espacio acelera el reloj de la cascada (y el del medidor, para que la siga).
-    const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerando);
+    // Mantener Espacio, o el dedo sobre la cascada, acelera su reloj (y el del medidor, para que la siga).
+    gesto = avanzarGesto(gesto, reloj);
+    const ritmoReloj = ritmoEfectivo(ritmo, animacion !== null && acelerandoAhora());
     if (animacion !== null && !ayudaAbierta) {
       animacion = { ...animacion, rep: avanzar(animacion.rep, ticker.deltaMS, ritmoReloj) };
       if (terminado(animacion.rep)) terminarAnimacion();
@@ -494,15 +545,27 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   const accionEnPunto = (p: Punto): [AccionFlujo, (actual: EstadoInterfaz) => void] | null => {
     const f = fase();
     if (ui === undefined || f === undefined) return null;
+    // Con el panel de la partida guardada, solo responden sus dos botones.
+    if (f === 'reanudar') {
+      const boton = botonReanudarEn(p, disponerReanudar({ ancho: app.screen.width, alto: app.screen.height }));
+      if (boton === 'continuar') return ['retomar', () => contestarReanudar('continuar')];
+      if (boton === 'nueva') return ['descartarGuardado', () => contestarReanudar('nueva')];
+      return null;
+    }
     // Con la ayuda abierta, cualquier clic o toque la cierra; el botón «?» la abre en cualquier otra fase.
     if (f === 'ayuda') return ['cerrarAyuda', cerrarAyuda];
+    // El botón del ritmo responde en todas las demás fases, también durante una cascada.
+    if (indicadores !== undefined && botonRitmoEn(p, indicadores)) return ['ritmo', cambiarRitmoConBoton];
     // Durante una repetición, cualquier clic o toque la cancela.
     if (f === 'repeticion') return ['cancelarRepeticion', saltarAnimacion];
     if (indicadores !== undefined && botonAyudaEn(p, indicadores)) return ['abrirAyuda', abrirAyudaPorLaPersona];
     // Mientras se anima, cualquier clic o toque salta al final.
     if (f === 'animando') return ['saltar', saltarAnimacion];
     const continuar = accionContinuar(f);
-    if (continuar !== null) return fin !== undefined && botonContinuarEn(p, fin) ? aceptarComo(continuar) : null;
+    if (continuar !== null) {
+      if (fin !== undefined && botonRepetirFinEn(p, fin)) return ['repetir', repetir];
+      return fin !== undefined && botonContinuarEn(p, fin) ? aceptarComo(continuar) : null;
+    }
     const celda = tablero === undefined ? null : celdaEn(p, tablero);
     if (celda !== null) return ['colocar', (u) => ejecutar(colocar(u, celda.x, celda.y))];
     const ficha = mano === undefined ? null : fichaEn(p, mano);
@@ -513,7 +576,14 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     }
     if (mano !== undefined && botonConfirmarEn(p, mano)) return ['confirmar', intentarConfirmar];
     if (mano !== undefined && botonDeshacerEn(p, mano)) return ['deshacer', (u) => ejecutarDeshacer(deshacer(u))];
+    if (mano !== undefined && botonRepetirEn(p, mano)) return repeticionDisponible(f, ultima) ? ['repetir', repetir] : null;
     return null;
+  };
+
+  /** El botón del ritmo pasa al siguiente de `RITMOS_BOTON` (las teclas `+` y `-` siguen yendo de uno en uno). */
+  const cambiarRitmoConBoton = (): void => {
+    ritmo = siguienteRitmoBoton(ritmo);
+    dibujarCuadroActual();
   };
 
   /** Si el punto cae sobre algo que responde a un clic, para el cursor de mano. */
@@ -540,7 +610,64 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     }
   };
 
+  // Al pulsar empieza un gesto (`gestos.ts`): sobre una cascada o una repetición, mantener acelera y un toque corto la
+  // salta; al colocar con un dedo o un lápiz, la vista previa sigue al dedo y se coloca al soltar. Todo lo demás lo
+  // atiende `pointertap`, como un clic.
+  app.stage.on('pointerdown', (e: FederatedPointerEvent) => {
+    toqueConsumido = false;
+    const tactil = e.pointerType !== 'mouse';
+    const nueva: Entrada = tactil ? 'tactil' : 'teclado';
+    if (nueva !== entrada) {
+      entrada = nueva;
+      dibujar();
+    }
+    const p = { x: e.global.x, y: e.global.y };
+    const f = fase();
+    if (ui === undefined || f === undefined || indicadores === undefined) return;
+    const sobreBoton = botonAyudaEn(p, indicadores) || botonRitmoEn(p, indicadores);
+    if ((f === 'animando' || f === 'repeticion') && !sobreBoton) {
+      gesto = empezarGesto({ tipo: 'cascada' }, reloj);
+      return;
+    }
+    const celda = tablero === undefined ? null : celdaCercanaEn(p, tablero);
+    if (f === 'jugando' && tactil && ui.seleccionado !== null && celda !== null) {
+      gesto = empezarGesto({ tipo: 'celda', celda }, reloj);
+      celdaRaton = celda;
+      dibujar();
+    }
+  });
+
+  /** Al soltar, hace lo que decide el gesto; si hizo algo, el `pointertap` que viene detrás no hace nada. */
+  const soltar = (): void => {
+    const anterior = gesto;
+    gesto = SIN_GESTO;
+    const decision = soltarGesto(anterior, reloj);
+    if (anterior.tipo !== 'ninguno') toqueConsumido = true;
+    switch (decision.tipo) {
+      case 'ninguna':
+        return;
+      case 'saltar':
+        if (fase() === 'repeticion') intentar('cancelarRepeticion', saltarAnimacion);
+        else intentar('saltar', saltarAnimacion);
+        return;
+      case 'colocar': {
+        const { x, y } = decision.celda;
+        celdaRaton = null;
+        intentar('colocar', (u) => ejecutar(colocar(u, x, y)));
+        if (animacion === null) dibujar();
+        return;
+      }
+      case 'cancelar':
+        celdaRaton = null;
+        if (animacion === null) dibujar();
+        return;
+    }
+  };
+  app.stage.on('pointerup', soltar);
+  app.stage.on('pointerupoutside', soltar);
+
   app.stage.on('pointertap', (e: FederatedPointerEvent) => {
+    if (toqueConsumido) return;
     const accion = accionEnPunto({ x: e.global.x, y: e.global.y });
     if (accion !== null) intentar(...accion);
   });
@@ -552,12 +679,25 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   };
   app.stage.on('pointermove', (e: FederatedPointerEvent) => {
     const p = { x: e.global.x, y: e.global.y };
+    // Con el dedo pulsado al colocar, la vista previa va a la celda más cercana bajo él (o desaparece fuera del tablero).
+    if (gesto.tipo === 'celda') {
+      const siguiente = moverGesto(gesto, tablero === undefined ? null : celdaCercanaEn(p, tablero));
+      if (siguiente !== gesto) {
+        gesto = siguiente;
+        moverRaton(celdaDeGesto(gesto));
+      }
+      return;
+    }
     app.canvas.style.cursor = accionable(p) ? 'pointer' : 'default';
     // Solo el ratón tiene vista previa al pasar, y solo mientras se juega: con un dedo no hay «pasar por encima».
     const conVista = e.pointerType === 'mouse' && fase() === 'jugando' && tablero !== undefined;
     moverRaton(conVista && tablero !== undefined ? celdaEn(p, tablero) : null);
   });
-  app.canvas.addEventListener('pointerleave', () => moverRaton(null));
+  app.canvas.addEventListener('pointerleave', () => {
+    if (gesto.tipo !== 'celda') moverRaton(null);
+  });
+  // Una pulsación larga no debe abrir el menú contextual del navegador.
+  app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   /** Lo que hace cada significado de Intro o Espacio. */
   const aceptarComo = (significado: AccionFlujo): [AccionFlujo, (actual: EstadoInterfaz) => void] => {
@@ -566,6 +706,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       return [significado, () => opciones.alContinuar(significado)];
     }
     if (significado === 'cerrarAyuda') return ['cerrarAyuda', cerrarAyuda];
+    if (significado === 'retomar') return ['retomar', () => contestarReanudar('continuar')];
     if (significado === 'cancelarRepeticion') return ['cancelarRepeticion', saltarAnimacion];
     if (significado === 'acelerar') {
       return [
@@ -630,6 +771,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
   });
   window.addEventListener('blur', () => {
     acelerando = false;
+    gesto = SIN_GESTO;
   });
 
   app.renderer.on('resize', dibujar);
@@ -641,6 +783,7 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       ultima = null;
       mensaje = null;
       celdaRaton = null;
+      gesto = SIN_GESTO;
       finAvisado = false;
       // El medidor arranca en los puntos de la ronda (0 en una nueva), sin animación.
       medidor = ronda.ui.estado.puntos;
@@ -656,48 +799,78 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
       dibujar();
     },
     abrirAyuda,
+    ofrecerReanudar: (o) => {
+      reanudar = o;
+      acelerando = false;
+      dibujar();
+    },
   };
+}
+
+/** Estilo de un texto partido en líneas de `ancho` px, con letra de `tamano` px. */
+function estiloPartido(ancho: number, tamano: number, color: number, peso: 'normal' | 'bold', alinear: 'left' | 'center' = 'center') {
+  return {
+    fontFamily: TEMA.tipografia.familia,
+    fontWeight: peso,
+    fontSize: tamano,
+    fill: color,
+    wordWrap: true,
+    wordWrapWidth: Math.max(1, ancho),
+    breakWords: true,
+    align: alinear,
+    lineHeight: tamano * TEMA.disposicion.interlineado,
+  } as const;
+}
+
+/**
+ * Un texto centrado en `r`, partido en líneas a su ancho, con el mayor tamaño de letra hasta `maximo` que cabe en él
+ * (`tamanoTexto`). Si `r` está vacío o el texto también, no dibuja nada.
+ */
+function textoEn(texto: string, r: Rect | undefined, maximo: number, color: number, peso: 'normal' | 'bold' = 'normal'): Container {
+  if (r === undefined || r.ancho <= 0 || r.alto <= 0 || texto === '') return new Container();
+  const t = new Text({ text: texto, style: estiloPartido(r.ancho, tamanoTexto(texto, r.ancho, r.alto, maximo), color, peso) });
+  t.anchor.set(0.5);
+  t.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
+  return t;
 }
 
 /** Línea de la narración guiada: un texto persistente que se actualiza en cada cuadro, oculto sin narración. */
 function crearNarracion() {
-  const { tipografia, ayuda } = TEMA;
-  const texto = new Text({ text: '', style: { fontFamily: tipografia.familia, fontWeight: 'bold', fontSize: 12, fill: ayuda.narracion } });
+  const { ayuda } = TEMA;
+  const texto = new Text({ text: '', style: estiloPartido(1, 12, ayuda.narracion, 'bold') });
   texto.anchor.set(0.5);
   texto.visible = false;
-  const mostrar = (frase: string | null, r: Rect): void => {
+  const mostrar = (frase: string | null, r: Rect, maximo: number): void => {
     if (frase === null || r.ancho <= 0 || r.alto <= 0) {
       texto.visible = false;
       return;
     }
     fijar(texto, 'text', frase);
-    fijar(texto.style, 'fontSize', tamanoQueCabe(frase, r.ancho, r.alto * 0.6));
+    const tamano = tamanoTexto(frase, r.ancho, r.alto, maximo);
+    fijar(texto.style, 'fontSize', tamano);
+    fijar(texto.style, 'lineHeight', tamano * TEMA.disposicion.interlineado);
+    fijar(texto.style, 'wordWrapWidth', r.ancho);
     texto.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
     texto.visible = true;
   };
   return { texto, mostrar };
 }
 
-/** Panel «Cómo se juega»: el velo del fin sobre la banda central, el título, una fila por frase y la pista de cierre. */
+/** El velo de los paneles sobre `v`. */
+function velo(v: Rect): Graphics {
+  const { color, opacidad } = TEMA.finDeRonda.velo;
+  return new Graphics().rect(v.x, v.y, v.ancho, v.alto).fill({ color, alpha: opacidad });
+}
+
+/** Panel «Cómo se juega»: un velo sobre toda la ventana, el título, una fila por frase y la pista de cierre. */
 function dibujarPanelAyuda(d: DisposicionAyuda, textos: TextosAyuda): Container {
-  const { tipografia, finDeRonda, ayuda } = TEMA;
+  const { ayuda } = TEMA;
   const contenedor = new Container();
-  const v = d.velo;
-  if (v.ancho <= 0 || v.alto <= 0) return contenedor;
-  contenedor.addChild(new Graphics().rect(v.x, v.y, v.ancho, v.alto).fill({ color: finDeRonda.velo.color, alpha: finDeRonda.velo.opacidad }));
-  const linea = (texto: string, r: Rect | undefined, color: number, peso: 'normal' | 'bold', fraccion: number): void => {
-    if (r === undefined || r.ancho <= 0 || r.alto <= 0) return;
-    const t = new Text({
-      text: texto,
-      style: { fontFamily: tipografia.familia, fontWeight: peso, fontSize: tamanoQueCabe(texto, r.ancho, r.alto * fraccion), fill: color },
-    });
-    t.anchor.set(0.5);
-    t.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
-    contenedor.addChild(t);
-  };
-  linea(textos.titulo, d.titulo, ayuda.titulo, 'bold', 0.8);
-  for (const [i, frase] of textos.lineas.entries()) linea(frase, d.lineas[i], ayuda.texto, 'normal', 0.75);
-  linea(textos.cierre, d.cierre, ayuda.cierre, 'normal', 0.8);
+  if (d.velo.ancho <= 0 || d.velo.alto <= 0) return contenedor;
+  contenedor.addChild(velo(d.velo));
+  contenedor.addChild(textoEn(textos.titulo, d.titulo, d.texto * ESCALA_TITULO, ayuda.titulo, 'bold'));
+  for (const [i, frase] of textos.lineas.entries()) contenedor.addChild(textoEn(frase, d.lineas[i], d.texto, ayuda.texto));
+  contenedor.addChild(textoEn(textos.cierre, d.cierre, d.texto, ayuda.cierre));
   return contenedor;
 }
 
@@ -706,40 +879,39 @@ function fijar<T, K extends keyof T>(objeto: T, clave: K, valor: T[K]): void {
   if (objeto[clave] !== valor) objeto[clave] = valor;
 }
 
-/** Tamaño de letra que cabe en `ancho` para `texto` (aproximando el ancho medio de un carácter), sin pasar de `maximo`. */
-function tamanoQueCabe(texto: string, ancho: number, maximo: number): number {
-  return Math.max(1, Math.min(maximo, ancho / (Math.max(1, texto.length) * 0.58)));
-}
-
-/** Coloca un texto con el tamaño que cabe en `r` (sin pasar de `fraccion` de su alto) y lo devuelve. */
-function encajar(t: Text, valor: string, r: Rect, fraccion: number): void {
+/** Pone en `t` el texto en una línea, con el tamaño que cabe en el ancho de `r` sin pasar de `maximo`. */
+function encajar(t: Text, valor: string, r: Rect, maximo: number): void {
   fijar(t, 'text', valor);
-  fijar(t.style, 'fontSize', tamanoQueCabe(valor, r.ancho, r.alto * fraccion));
+  fijar(t.style, 'fontSize', tamanoLinea(valor, r.ancho, maximo));
 }
 
 /**
- * Banda superior con objetos persistentes. Arriba: la semilla y el lado a la izquierda, la etiqueta de cadena
- * «Oleada k · ×m · +P» centrada (solo durante una cascada, con el multiplicador resaltado) y el ritmo a la derecha.
- * Abajo: la barra del medidor con su relleno, su texto «P / M» a la derecha y las fichas de tiradas.
+ * Los indicadores, con objetos persistentes: el texto de la partida (en hasta dos líneas), la etiqueta de cadena
+ * «Oleada k · ×m · +P» (solo durante una cascada, con el multiplicador resaltado), el botón del ritmo, la barra del
+ * medidor con su relleno, su texto «P / M» a la derecha y las fichas de tiradas. Dónde va cada uno lo dice
+ * `disponerIndicadores`.
  */
 function crearBandaSuperior() {
-  const { colores, tipografia, bandaSuperior: estilo, indicadores: estiloIndicadores } = TEMA;
+  const { colores, tipografia, bandaSuperior: estilo, indicadores: estiloIndicadores, ayuda } = TEMA;
   const contenedor = new Container();
   const texto = (color: number, peso: 'normal' | 'bold'): Text =>
     new Text({ text: '', style: { fontFamily: tipografia.familia, fontWeight: peso, fontSize: 12, fill: color } });
-  const informacion = texto(colores.texto, tipografia.pesoInformacion);
+  const informacion = new Text({ text: '', style: estiloPartido(1, 12, colores.texto, tipografia.pesoInformacion, 'left') });
   const oleada = texto(estilo.etiqueta.color, 'bold');
   const multiplicador = texto(estilo.etiqueta.resaltado, 'bold');
   const puntos = texto(estilo.etiqueta.color, 'bold');
-  const ritmo = texto(estilo.ritmo.color, 'normal');
+  const ritmo = texto(ayuda.boton.texto, 'normal');
   const textoMedidor = texto(estiloIndicadores.medidor.texto, 'bold');
+  const fondoRitmo = new Graphics();
   const barra = new Graphics();
   const relleno = new Graphics();
   const tiradas = new Graphics();
   informacion.anchor.set(0, 0.5);
   for (const t of [oleada, multiplicador, puntos, textoMedidor]) t.anchor.set(0, 0.5);
-  ritmo.anchor.set(1, 0.5);
-  contenedor.addChild(barra, relleno, tiradas, informacion, oleada, multiplicador, puntos, ritmo, textoMedidor);
+  ritmo.anchor.set(0.5);
+  contenedor.addChild(fondoRitmo, barra, relleno, tiradas, informacion, oleada, multiplicador, puntos, ritmo, textoMedidor);
+  /** El rectángulo del botón del ritmo ya dibujado, para no redibujar su fondo en cada cuadro. */
+  let rectRitmo: Rect | null = null;
 
   const actualizar = (
     d: DisposicionIndicadores,
@@ -751,10 +923,23 @@ function crearBandaSuperior() {
   ): void => {
     const centro = (r: Rect): number => r.y + r.alto / 2;
 
-    encajar(informacion, textoInformacion, d.semilla, 0.62);
+    // El texto de la partida, partido en líneas a su ancho.
+    fijar(informacion, 'text', textoInformacion);
+    const tamanoInformacion = tamanoTexto(textoInformacion, d.semilla.ancho, d.semilla.alto, d.texto);
+    fijar(informacion.style, 'fontSize', tamanoInformacion);
+    fijar(informacion.style, 'lineHeight', tamanoInformacion * TEMA.disposicion.interlineado);
+    fijar(informacion.style, 'wordWrapWidth', Math.max(1, d.semilla.ancho));
     informacion.position.set(d.semilla.x, centro(d.semilla));
-    encajar(ritmo, textoRitmo, d.ritmo, estilo.ritmo.tamano);
-    ritmo.position.set(d.ritmo.x + d.ritmo.ancho, centro(d.ritmo));
+
+    // El botón del ritmo: el fondo, solo si cambió su sitio, y el texto centrado.
+    const r = d.ritmo;
+    if (rectRitmo === null || rectRitmo.x !== r.x || rectRitmo.y !== r.y || rectRitmo.ancho !== r.ancho || rectRitmo.alto !== r.alto) {
+      rectRitmo = r;
+      fondoRitmo.clear();
+      if (r.ancho > 0 && r.alto > 0) fondoRitmo.roundRect(r.x, r.y, r.ancho, r.alto, r.alto * TEMA.mano.radioBoton).fill(ayuda.boton.fondo);
+    }
+    encajar(ritmo, textoRitmo, { ...r, ancho: r.ancho * 0.9 }, d.texto);
+    ritmo.position.set(r.x + r.ancho / 2, centro(r));
 
     // Medidor: fondo de la barra, relleno según los puntos suavizados y texto «P / M» fuera de la barra.
     const b = d.barra;
@@ -767,7 +952,7 @@ function crearBandaSuperior() {
       const ancho = b.ancho * proporcion;
       if (ancho > 0) relleno.roundRect(b.x, b.y, ancho, b.alto, Math.min(radio, ancho / 2)).fill(colorMedidor(proporcion));
     }
-    encajar(textoMedidor, info.medidor.texto, d.textoMedidor, 0.8);
+    encajar(textoMedidor, info.medidor.texto, d.textoMedidor, d.texto);
     textoMedidor.position.set(d.textoMedidor.x, centro(d.textoMedidor));
 
     // Tiradas: llenas las que quedan; las gastadas, solo el contorno.
@@ -792,7 +977,8 @@ function crearBandaSuperior() {
       [puntos, TEXTOS.puntosDeTirada(formatearPuntos(cuadro.puntosTirada))],
     ];
     const completo = partes.map(([, t]) => t).join('');
-    const tamano = tamanoQueCabe(completo, d.etiqueta.ancho, d.etiqueta.alto * estilo.etiqueta.tamano);
+    // La etiqueta destaca: algo mayor que el texto normal, si cabe en una línea.
+    const tamano = tamanoLinea(completo, d.etiqueta.ancho, Math.max(d.texto, d.etiqueta.alto * estilo.etiqueta.tamano * 0.6));
     for (const [t, valor] of partes) {
       fijar(t, 'text', valor);
       fijar(t.style, 'fontSize', tamano);
@@ -807,26 +993,9 @@ function crearBandaSuperior() {
   return { contenedor, actualizar };
 }
 
-/** Texto del mazo en su rectángulo, una línea por recuento («Mazo 17», «Normal 12»…). */
-function dibujarMazo(r: Rect, mazo: Indicadores['mazo']): Container {
-  const { tipografia, indicadores } = TEMA;
-  const contenedor = new Container();
-  if (r.ancho <= 0 || r.alto <= 0) return contenedor;
-  const lineas = lineasMazo(mazo);
-  const larga = lineas.reduce((a, l) => (l.length > a.length ? l : a), '');
-  const t = new Text({
-    text: lineas.join('\n'),
-    style: {
-      fontFamily: tipografia.familia,
-      fontSize: tamanoQueCabe(larga, r.ancho, r.alto / (lineas.length * 1.3)),
-      fill: indicadores.mazo.texto,
-      lineHeight: (r.alto / lineas.length) * 0.95,
-    },
-  });
-  t.anchor.set(0, 0.5);
-  t.position.set(r.x, r.y + r.alto / 2);
-  contenedor.addChild(t);
-  return contenedor;
+/** Texto del mazo en su rectángulo: «Mazo 17 · Normal 12 · …», partido en líneas si no cabe en una. */
+function dibujarMazo(r: Rect, mazo: Indicadores['mazo'], maximo: number): Container {
+  return textoEn(lineasMazo(mazo).join(' · '), r, maximo, TEMA.indicadores.mazo.texto);
 }
 
 /**
@@ -1037,7 +1206,7 @@ function dibujarCelda(r: Rect, c: CeldaDescrita, alerta = 0, destello = 0): Cont
   return contenedor;
 }
 
-/** Qué muestra la banda inferior: la línea de información y qué está activo. */
+/** Qué muestra la zona de la mano: la línea de información y qué está activo. */
 type OpcionesMano = {
   readonly linea: string;
   /** La línea es un mensaje de error. */
@@ -1046,6 +1215,8 @@ type OpcionesMano = {
   readonly bloqueada: boolean;
   readonly confirmar: boolean;
   readonly deshacer: boolean;
+  /** Si se puede ver otra vez la última cascada. */
+  readonly repetir: boolean;
 };
 
 function dibujarBoton(r: Rect, texto: string, estilo: AspectoBoton): Container {
@@ -1058,8 +1229,8 @@ function dibujarBoton(r: Rect, texto: string, estilo: AspectoBoton): Container {
     style: {
       fontFamily: tipografia.familia,
       fontWeight: tipografia.pesoInformacion,
-      // Limitado también por el ancho, para que la palabra quepa en el botón.
-      fontSize: Math.max(1, Math.min(r.alto * proporciones.textoBoton, (r.ancho * 1.3) / Math.max(1, texto.length))),
+      // Limitado también por el ancho, para que la palabra quepa en el botón con algo de aire.
+      fontSize: tamanoLinea(texto, r.ancho * 0.88, r.alto * proporciones.textoBoton),
       fill: estilo.texto,
     },
   });
@@ -1070,7 +1241,7 @@ function dibujarBoton(r: Rect, texto: string, estilo: AspectoBoton): Container {
 }
 
 function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesMano): Container {
-  const { fichas: aspecto, colores, granos, tipografia, mano: proporciones, boton, botonPrimario } = TEMA;
+  const { fichas: aspecto, colores, granos, mano: proporciones, boton, botonPrimario } = TEMA;
   const contenedor = new Container();
   const controles = new Container();
   if (opciones.bloqueada) controles.alpha = proporciones.alfaBloqueada;
@@ -1102,60 +1273,47 @@ function dibujarMano(d: DisposicionMano, ui: EstadoInterfaz, opciones: OpcionesM
     }
   }
 
-  controles.addChild(dibujarBoton(d.confirmar, TEXTOS.confirmar, opciones.confirmar ? botonPrimario.activo : botonPrimario.desactivado));
   controles.addChild(dibujarBoton(d.deshacer, TEXTOS.deshacer, opciones.deshacer ? boton.activo : boton.desactivado));
+  controles.addChild(dibujarBoton(d.repetir, TEXTOS.botonRepetir, opciones.repetir ? boton.activo : boton.desactivado));
+  controles.addChild(dibujarBoton(d.confirmar, TEXTOS.confirmar, opciones.confirmar ? botonPrimario.activo : botonPrimario.desactivado));
+  contenedor.addChild(textoEn(opciones.linea, d.descripcion, d.texto, opciones.error ? colores.error : colores.texto));
+  return contenedor;
+}
 
-  const rd = d.descripcion;
-  if (rd.ancho > 0 && rd.alto > 0) {
-    // El tamaño se limita también por el ancho, para que la línea quepa en ventanas estrechas.
-    const descripcion = new Text({
-      text: opciones.linea,
-      style: {
-        fontFamily: tipografia.familia,
-        fontSize: Math.max(
-          1,
-          Math.min(rd.alto * proporciones.textoDescripcion, (rd.ancho / Math.max(1, opciones.linea.length)) * 1.8),
-        ),
-        fill: opciones.error ? colores.error : colores.texto,
-      },
-    });
-    descripcion.anchor.set(0.5);
-    descripcion.position.set(rd.x + rd.ancho / 2, rd.y + rd.alto / 2);
-    contenedor.addChild(descripcion);
-  }
+/** Panel de la partida guardada: el velo del fin, el título, sus dos líneas y los botones «Continuar» y «Nueva partida». */
+function dibujarPanelReanudar(d: DisposicionReanudar, textos: TextosReanudar): Container {
+  const { finDeRonda, boton, botonPrimario } = TEMA;
+  const contenedor = new Container();
+  if (d.velo.ancho <= 0 || d.velo.alto <= 0) return contenedor;
+  contenedor.addChild(velo(d.velo));
+  contenedor.addChild(textoEn(textos.titulo, d.titulo, d.texto * ESCALA_TITULO, finDeRonda.titulo.ganada, 'bold'));
+  contenedor.addChild(textoEn(textos.lineas[0], d.lineas[0], d.texto, finDeRonda.texto, 'bold'));
+  contenedor.addChild(textoEn(textos.lineas[1], d.lineas[1], d.texto, finDeRonda.texto));
+  contenedor.addChild(dibujarBoton(d.continuar, textos.continuar, botonPrimario.activo));
+  contenedor.addChild(dibujarBoton(d.nueva, textos.nueva, boton.activo));
   return contenedor;
 }
 
 /**
- * Fin de ronda o de partida: un velo sobre el tablero con el título (en el color de ganada si es un éxito y en el de
- * perdida si no), las cuatro líneas (la primera en negrita, la última con el texto secundario si es la de la sesión),
- * el botón primario de continuar y la pista de copiar.
+ * Fin de ronda o de partida: un velo bajo los indicadores con el título (en el color de ganada si es un éxito y en el
+ * de perdida si no), las cuatro líneas (la primera en negrita, la última con el texto secundario si es la de la
+ * sesión), el botón primario de continuar, el de repetir la última cascada (si la disposición lo trae) y, con
+ * teclado, la pista de copiar.
  */
-function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda): Container {
-  const { tipografia, finDeRonda, botonPrimario } = TEMA;
+function dibujarFinDeRonda(d: DisposicionFinDeRonda, textos: TextosFinDeRonda, conPista: boolean): Container {
+  const { finDeRonda, boton, botonPrimario } = TEMA;
   const contenedor = new Container();
-  const v = d.velo;
-  if (v.ancho <= 0 || v.alto <= 0) return contenedor;
-  contenedor.addChild(new Graphics().rect(v.x, v.y, v.ancho, v.alto).fill({ color: finDeRonda.velo.color, alpha: finDeRonda.velo.opacidad }));
-  const linea = (texto: string, r: Rect, color: number, peso: 'normal' | 'bold', fraccion: number): void => {
-    if (r.ancho <= 0 || r.alto <= 0 || texto === '') return;
-    const t = new Text({
-      text: texto,
-      style: { fontFamily: tipografia.familia, fontWeight: peso, fontSize: tamanoQueCabe(texto, r.ancho, r.alto * fraccion), fill: color },
-    });
-    t.anchor.set(0.5);
-    t.position.set(r.x + r.ancho / 2, r.y + r.alto / 2);
-    contenedor.addChild(t);
-  };
-  linea(textos.titulo, d.titulo, textos.exito ? finDeRonda.titulo.ganada : finDeRonda.titulo.perdida, 'bold', 0.85);
+  if (d.velo.ancho <= 0 || d.velo.alto <= 0) return contenedor;
+  contenedor.addChild(velo(d.velo));
+  const color = textos.exito ? finDeRonda.titulo.ganada : finDeRonda.titulo.perdida;
+  contenedor.addChild(textoEn(textos.titulo, d.titulo, d.texto * ESCALA_TITULO, color, 'bold'));
   // La línea de la sesión, que empieza por «Sesión:», va con el texto secundario.
   for (const [i, texto] of textos.lineas.entries()) {
-    const r = d.lineas[i];
-    if (r === undefined) continue;
     const secundaria = texto.startsWith('Sesión');
-    linea(texto, r, secundaria ? finDeRonda.secundario : finDeRonda.texto, i === 0 ? 'bold' : 'normal', 0.8);
+    contenedor.addChild(textoEn(texto, d.lineas[i], d.texto, secundaria ? finDeRonda.secundario : finDeRonda.texto, i === 0 ? 'bold' : 'normal'));
   }
   contenedor.addChild(dibujarBoton(d.boton, textos.boton, botonPrimario.activo));
-  linea(TEXTOS.pistaCopiar, d.pista, finDeRonda.secundario, 'normal', 0.85);
+  contenedor.addChild(dibujarBoton(d.repetir, TEXTOS.botonRepetir, boton.activo));
+  if (conPista) contenedor.addChild(textoEn(TEXTOS.pistaCopiar, d.pista, d.texto, finDeRonda.secundario));
   return contenedor;
 }

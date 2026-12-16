@@ -137,6 +137,7 @@ describe('disponibilidad de R', () => {
       partidaGanada: true,
       ayuda: false,
       repeticion: false,
+      reanudar: false,
     };
     for (const fase of FASES_FLUJO) expect(repeticionDisponible(fase, ultima)).toBe(esperado[fase]);
   });
@@ -164,7 +165,7 @@ describe('aviso de R en la línea de información', () => {
 /** Almacén falso en memoria. */
 function almacenFalso(): Almacen & { datos: Record<string, string> } {
   const datos: Record<string, string> = {};
-  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v) };
+  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v), removeItem: (k) => void Reflect.deleteProperty(datos, k) };
 }
 
 /** Controlador del juego con dobles y un reloj que se mueve a mano. */
@@ -181,6 +182,7 @@ function juegoDePrueba() {
       fijarSesion: () => llamadas.push('fijarSesion'),
       mostrarMensaje: () => llamadas.push('mostrarMensaje'),
       abrirAyuda: () => llamadas.push('abrirAyuda'),
+      ofrecerReanudar: () => llamadas.push('ofrecerReanudar'),
     },
     entorno: {
       ahoraMs: () => reloj,

@@ -9,6 +9,7 @@ import type { RegistroRonda } from './registro.ts';
 export type Almacen = {
   getItem(clave: string): string | null;
   setItem(clave: string, valor: string): void;
+  removeItem(clave: string): void;
 };
 
 /** Clave única del registro, con el prefijo del proyecto. */

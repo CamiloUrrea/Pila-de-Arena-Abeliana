@@ -1,4 +1,13 @@
-// Geometría pura de la pantalla: dado el tamaño de la ventana y el lado, dónde va cada banda y cada celda.
+// Geometría pura de la pantalla: dado el tamaño de la ventana y el lado, dónde va cada pieza. Hay dos disposiciones,
+// según la orientación de la ventana (también en escritorio):
+//
+// - Vertical (más alta que ancha): los indicadores arriba, el tablero en el centro y, debajo, la mano, su descripción,
+//   los botones y el mazo.
+// - Horizontal (más ancha que alta): los indicadores arriba, el tablero a la izquierda y la mano con sus botones a la
+//   derecha.
+//
+// Casi todo se mide en «toques» (el lado mínimo de un objetivo táctil) y el texto con un tamaño mínimo: ver
+// `ParametrosDisposicion` en `tema.ts`. Una ventana degenerada da tamaños 0, nunca NaN.
 import { TEMA } from './tema.ts';
 import type { Tema } from './tema.ts';
 
@@ -12,22 +21,227 @@ export type Punto = { readonly x: number; readonly y: number };
 /** Hueco circular de una ficha de la mano: centro y radio. */
 export type Ficha = { readonly x: number; readonly y: number; readonly radio: number };
 
-export type DisposicionMano = {
-  readonly banda: Rect;
-  /** Una ficha por grano de la mano, en orden, en una fila centrada en la banda. */
-  readonly fichas: readonly Ficha[];
-  /** Línea de texto bajo las fichas (la descripción del grano seleccionado). */
-  readonly descripcion: Rect;
-  /** Botón primario, a la derecha y encima de Deshacer. */
-  readonly confirmar: Rect;
-  readonly deshacer: Rect;
+export type Orientacion = 'vertical' | 'horizontal';
+
+/** Medidas comunes de una ventana, en píxeles. */
+export type Medidas = {
+  readonly orientacion: Orientacion;
+  /** La ventana utilizable (negativo, NaN o infinito cuentan como 0). */
+  readonly ancho: number;
+  readonly alto: number;
+  /** Lado mínimo de un objetivo táctil. */
+  readonly toque: number;
+  /** Tamaño de letra del texto normal y alto de una de sus líneas. */
+  readonly texto: number;
+  readonly linea: number;
+  /** Margen exterior y hueco entre piezas. */
+  readonly margen: number;
+  readonly hueco: number;
 };
 
+const medida = (valor: number): number => (Number.isFinite(valor) && valor > 0 ? valor : 0);
+const positivo = (valor: number): number => Math.max(0, valor);
+const VACIO: Rect = { x: 0, y: 0, ancho: 0, alto: 0 };
+
+/** Horizontal si la ventana es más ancha que alta; si no (también cuadrada), vertical. */
+export function orientacionDe(ventana: Ventana): Orientacion {
+  return medida(ventana.ancho) > medida(ventana.alto) ? 'horizontal' : 'vertical';
+}
+
+/**
+ * Medidas de una ventana. Con una ventana de al menos `ventanaMinima` (en su orientación) el toque y el texto no bajan
+ * de sus mínimos; en una más pequeña se reducen en proporción. En ventanas grandes crecen con el menor de los lados.
+ */
+export function medidas(ventana: Ventana, tema: Tema = TEMA): Medidas {
+  const p = tema.disposicion;
+  const ancho = medida(ventana.ancho);
+  const alto = medida(ventana.alto);
+  const orientacion = orientacionDe(ventana);
+  const { corto, largo } = p.ventanaMinima;
+  const [anchoMinimo, altoMinimo] = orientacion === 'vertical' ? [corto, largo] : [largo, corto];
+  const escala = Math.min(1, ancho / anchoMinimo, alto / altoMinimo);
+  const toque = Math.max(p.toqueMinimo * escala, Math.min(ancho, alto) * p.toquePorLado);
+  const texto = Math.max(p.textoMinimo * escala, toque * p.textoPorToque);
+  return { orientacion, ancho, alto, toque, texto, linea: texto * p.interlineado, margen: toque * p.margen, hueco: toque * p.hueco };
+}
+
+/**
+ * Líneas que ocupa `texto` con letra de `tamano` px partido por palabras en `ancho` px, como hace el render (las
+ * palabras que no caben en una línea se parten). Es una estimación conservadora: supone caracteres de
+ * `anchoCaracter` veces el tamaño, algo más anchos que los de la media.
+ */
+export function lineasEstimadas(texto: string, tamano: number, ancho: number, tema: Tema = TEMA): number {
+  const parrafos = texto.split('\n');
+  const caracter = tamano * tema.disposicion.anchoCaracter;
+  if (!(caracter > 0)) return parrafos.length;
+  const cabe = ancho / caracter;
+  const porLinea = Number.isFinite(cabe) && cabe >= 1 ? Math.floor(cabe) : 1;
+  let lineas = 0;
+  for (const parrafo of parrafos) {
+    lineas += 1;
+    let usados = 0;
+    for (const palabra of parrafo.split(' ')) {
+      const n = palabra.length;
+      const necesita = usados === 0 ? n : usados + 1 + n;
+      if (necesita <= porLinea) {
+        usados = necesita;
+        continue;
+      }
+      if (usados > 0) lineas += 1;
+      const partes = Math.max(1, Math.ceil(n / porLinea));
+      lineas += partes - 1;
+      usados = n - (partes - 1) * porLinea;
+    }
+  }
+  return lineas;
+}
+
+/**
+ * Mayor tamaño de letra, sin pasar de `maximo`, con el que `texto` partido en líneas cabe en `ancho × alto` según
+ * `lineasEstimadas`. Nunca menos de 1: un texto que no cabe ni así se sale.
+ */
+export function tamanoTexto(texto: string, ancho: number, alto: number, maximo: number, tema: Tema = TEMA): number {
+  const { interlineado } = tema.disposicion;
+  let tamano = Number.isFinite(maximo) ? Math.max(1, maximo) : 1;
+  while (tamano > 1 && lineasEstimadas(texto, tamano, ancho, tema) * tamano * interlineado > alto) {
+    tamano = Math.max(1, tamano * 0.94);
+  }
+  return tamano;
+}
+
+/** Tamaño de letra con el que `texto` cabe en una sola línea de `ancho` px, sin pasar de `maximo` ni bajar de 1. */
+export function tamanoLinea(texto: string, ancho: number, maximo: number, tema: Tema = TEMA): number {
+  const porAncho = ancho / (Math.max(1, texto.length) * tema.disposicion.anchoCaracter);
+  const tamano = Math.min(maximo, porAncho);
+  return Number.isFinite(tamano) ? Math.max(1, tamano) : 1;
+}
+
+export type DisposicionIndicadores = {
+  /** Toda la franja de arriba. */
+  readonly banda: Rect;
+  /** El texto de la partida o de la práctica (ronda, semilla y lado), en hasta dos líneas. */
+  readonly semilla: Rect;
+  /** La etiqueta de cadena «Oleada k · ×m · +P», durante una cascada. */
+  readonly etiqueta: Rect;
+  /** Botón del ritmo de la animación: cada toque pasa al siguiente. */
+  readonly ritmo: Rect;
+  /** Botón «?» de la ayuda, cuadrado. */
+  readonly ayuda: Rect;
+  /** La barra del medidor, su texto «P / M» a la derecha (fuera de la barra) y las fichas de tiradas. */
+  readonly barra: Rect;
+  readonly textoMedidor: Rect;
+  readonly tiradas: Rect;
+  /** Tamaño de letra del texto normal. */
+  readonly texto: number;
+};
+
+export type DisposicionMano = {
+  /** La zona de la mano: abajo en vertical, a la derecha en horizontal. */
+  readonly banda: Rect;
+  /** Una ficha por grano de la mano, en orden, en una fila centrada. */
+  readonly fichas: readonly Ficha[];
+  /** Hasta dos líneas bajo las fichas: la descripción del grano, los mensajes y la narración guiada. */
+  readonly descripcion: Rect;
+  /** La fila de botones, de izquierda a derecha: Deshacer, Repetir (la última cascada) y Confirmar (el primario). */
+  readonly deshacer: Rect;
+  readonly repetir: Rect;
+  readonly confirmar: Rect;
+  /** Texto del mazo, bajo los botones. */
+  readonly mazo: Rect;
+  /** Tamaño de letra del texto normal. */
+  readonly texto: number;
+};
+
+/** Reparto de la ventana: los indicadores, la zona del tablero, la de la mano y la que tapan los paneles. */
+type Esquema = {
+  readonly medidas: Medidas;
+  readonly indicadores: DisposicionIndicadores;
+  readonly zonaTablero: Rect;
+  readonly zonaMano: Rect;
+  /** Todo lo que queda bajo los indicadores: lo que tapan el fin de ronda y el panel de la partida guardada. */
+  readonly debajo: Rect;
+};
+
+/** Alto de la pila de la mano: fichas, descripción (dos líneas), botones y mazo (dos líneas), con sus huecos. */
+function altoPilaMano(m: Medidas, tema: Tema): number {
+  return 2 * tema.disposicion.radioFicha * m.toque + 4 * m.linea + m.toque + 3 * m.hueco;
+}
+
+function esquema(ventana: Ventana, tema: Tema): Esquema {
+  const m = medidas(ventana, tema);
+  const p = tema.disposicion;
+  const { ancho, alto, toque, linea, margen, hueco } = m;
+  const util = positivo(ancho - 2 * margen);
+
+  // Fila de arriba: el texto de la partida, en dos líneas, y el botón «?» en la esquina.
+  const yArriba = margen;
+  const altoArriba = Math.max(toque, 2 * linea);
+  const ayuda: Rect = { x: ancho - margen - toque, y: yArriba + (altoArriba - toque) / 2, ancho: toque, alto: toque };
+  const anchoRitmo = Math.min(toque * p.anchoRitmo, util * 0.4);
+  let semilla: Rect;
+  let etiqueta: Rect;
+  let ritmo: Rect;
+  let yMedidor: number;
+  if (m.orientacion === 'vertical') {
+    // Debajo, la etiqueta de cadena y el botón del ritmo.
+    semilla = { x: margen, y: yArriba, ancho: positivo(util - hueco - toque), alto: altoArriba };
+    const yEnMedio = yArriba + altoArriba + hueco;
+    ritmo = { x: ancho - margen - anchoRitmo, y: yEnMedio, ancho: anchoRitmo, alto: toque };
+    etiqueta = { x: margen, y: yEnMedio, ancho: positivo(util - hueco - anchoRitmo), alto: toque };
+    yMedidor = yEnMedio + toque + hueco;
+  } else {
+    // Todo en la misma fila: el texto, la etiqueta, el ritmo y el «?».
+    const resto = positivo(util - 3 * hueco - toque - anchoRitmo);
+    semilla = { x: margen, y: yArriba, ancho: resto * 0.45, alto: altoArriba };
+    etiqueta = { x: margen + resto * 0.45 + hueco, y: yArriba, ancho: resto * 0.55, alto: altoArriba };
+    ritmo = { x: ayuda.x - hueco - anchoRitmo, y: ayuda.y, ancho: anchoRitmo, alto: toque };
+    yMedidor = yArriba + altoArriba + hueco;
+  }
+  const altoMedidor = toque * p.altoMedidor;
+  const arriba = yMedidor + altoMedidor + hueco;
+  const banda: Rect = { x: 0, y: 0, ancho, alto: arriba };
+  const debajo: Rect = { x: 0, y: arriba, ancho, alto: positivo(alto - arriba) };
+
+  let zonaTablero: Rect;
+  let zonaMano: Rect;
+  /** Hasta dónde puede llegar la barra del medidor: en horizontal, solo sobre el tablero. */
+  let anchoBarraMaximo = util;
+  if (m.orientacion === 'vertical') {
+    const altoMano = altoPilaMano(m, tema) + 2 * margen;
+    zonaMano = { x: 0, y: alto - altoMano, ancho, alto: altoMano };
+    zonaTablero = { x: margen, y: arriba, ancho: util, alto: positivo(zonaMano.y - arriba) };
+  } else {
+    // El tablero, con su holgura a cada lado, a la izquierda; el panel de la mano, con el resto, a la derecha.
+    const altoDisponible = positivo(alto - arriba - margen);
+    const lado = positivo(Math.min(altoDisponible, (ancho - p.panelMinimo * toque - 2 * margen) / (1 + 2 * p.holguraTablero)));
+    const anchoIzquierda = lado * (1 + 2 * p.holguraTablero) + 2 * margen;
+    zonaTablero = { x: margen + lado * p.holguraTablero, y: arriba + (altoDisponible - lado) / 2, ancho: lado, alto: lado };
+    zonaMano = { x: anchoIzquierda, y: arriba, ancho: positivo(ancho - anchoIzquierda), alto: positivo(alto - arriba) };
+    anchoBarraMaximo = positivo(anchoIzquierda - 2 * margen);
+  }
+
+  // Fila del medidor: la barra, su texto y las tiradas.
+  const anchoTexto = Math.min(m.texto * p.anchoCaracter * 12, util * 0.3);
+  const anchoTiradas = Math.min(toque * p.anchoTiradas, util * 0.3);
+  const anchoBarra = positivo(Math.min(anchoBarraMaximo, util - 2 * hueco - anchoTexto - anchoTiradas));
+  const altoBarra = altoMedidor * 0.6;
+  const barra: Rect = { x: margen, y: yMedidor + (altoMedidor - altoBarra) / 2, ancho: anchoBarra, alto: altoBarra };
+  const textoMedidor: Rect = { x: margen + anchoBarra + hueco, y: yMedidor, ancho: anchoTexto, alto: altoMedidor };
+  const tiradas: Rect = { x: textoMedidor.x + anchoTexto + hueco, y: yMedidor, ancho: anchoTiradas, alto: altoMedidor };
+
+  return {
+    medidas: m,
+    indicadores: { banda, semilla, etiqueta, ritmo, ayuda, barra, textoMedidor, tiradas, texto: m.texto },
+    zonaTablero,
+    zonaMano,
+    debajo,
+  };
+}
+
 export type Disposicion = {
-  readonly bandaSuperior: Rect;
-  readonly bandaCentral: Rect;
-  readonly bandaInferior: Rect;
-  /** Rectángulo que ocupan todas las celdas, centrado en la banda central. */
+  /** Donde cabe el tablero: entre los indicadores y la mano (vertical) o a la izquierda de la mano (horizontal). */
+  readonly zona: Rect;
+  /** Rectángulo que ocupan todas las celdas: el mayor cuadrado que cabe en la zona, centrado en ella. */
   readonly tablero: Rect;
   /** Lado de cada celda (todas son cuadradas e iguales). */
   readonly celda: number;
@@ -36,49 +250,27 @@ export type Disposicion = {
   readonly celdas: readonly (readonly Rect[])[];
 };
 
-/** Tamaño de ventana utilizable: negativo, NaN o infinito cuentan como 0. */
-const medida = (valor: number): number => (Number.isFinite(valor) && valor > 0 ? valor : 0);
-
-type Bandas = Pick<Disposicion, 'bandaSuperior' | 'bandaCentral' | 'bandaInferior'>;
-
-/** Reparte la ventana en las tres bandas horizontales del tema. */
-function repartirBandas(ancho: number, alto: number, tema: Tema): Bandas {
-  const w = medida(ancho);
-  const h = medida(alto);
-  const altoSuperior = h * tema.bandas.superior;
-  const altoCentral = h * tema.bandas.central;
-  return {
-    bandaSuperior: { x: 0, y: 0, ancho: w, alto: altoSuperior },
-    bandaCentral: { x: 0, y: altoSuperior, ancho: w, alto: altoCentral },
-    bandaInferior: { x: 0, y: altoSuperior + altoCentral, ancho: w, alto: h - altoSuperior - altoCentral },
-  };
-}
-
 /**
- * Calcula la disposición para una ventana de `ancho × alto` píxeles lógicos y una rejilla de `lado × lado`.
- * El tablero es el mayor cuadrado que cabe en la banda central menos su margen, de modo que cabe siempre, sea la
- * ventana ancha, estrecha o muy pequeña. Una ventana degenerada da celdas de tamaño 0, nunca NaN.
+ * Calcula la disposición del tablero para una ventana de `ancho × alto` píxeles lógicos y una rejilla de `lado × lado`.
+ * Una ventana degenerada da celdas de tamaño 0, nunca NaN.
  *
  * @throws RangeError si `lado` no es un entero mayor o igual que 1.
  */
 export function disponer(ancho: number, alto: number, lado: number, tema: Tema = TEMA): Disposicion {
   if (!Number.isInteger(lado) || lado < 1) throw new RangeError(`lado debe ser un entero ≥ 1: ${lado}`);
-  const { proporciones } = tema;
-  const { bandaSuperior, bandaCentral, bandaInferior } = repartirBandas(ancho, alto, tema);
-
-  const margen = Math.min(bandaCentral.ancho, bandaCentral.alto) * proporciones.margenTablero;
-  const disponible = Math.min(bandaCentral.ancho - 2 * margen, bandaCentral.alto - 2 * margen);
+  const { huecoCelda } = tema.proporciones;
+  const zona = esquema({ ancho, alto }, tema).zonaTablero;
+  const disponible = Math.min(zona.ancho, zona.alto);
   // lado · celda + (lado − 1) · hueco = disponible, con hueco = huecoCelda · celda.
-  const celda = Math.max(0, disponible) / (lado + (lado - 1) * proporciones.huecoCelda);
-  const hueco = celda * proporciones.huecoCelda;
+  const celda = positivo(disponible) / (lado + (lado - 1) * huecoCelda);
+  const hueco = celda * huecoCelda;
   const tamano = lado * celda + (lado - 1) * hueco;
   const tablero: Rect = {
-    x: bandaCentral.x + (bandaCentral.ancho - tamano) / 2,
-    y: bandaCentral.y + (bandaCentral.alto - tamano) / 2,
+    x: zona.x + (zona.ancho - tamano) / 2,
+    y: zona.y + (zona.alto - tamano) / 2,
     ancho: tamano,
     alto: tamano,
   };
-
   const celdas = Array.from({ length: lado }, (_, y) =>
     Array.from({ length: lado }, (_, x) => ({
       x: tablero.x + x * (celda + hueco),
@@ -87,129 +279,59 @@ export function disponer(ancho: number, alto: number, lado: number, tema: Tema =
       alto: celda,
     })),
   );
-  return { bandaSuperior, bandaCentral, bandaInferior, tablero, celda, hueco, celdas };
+  return { zona, tablero, celda, hueco, celdas };
 }
 
 /**
- * Dispone la banda inferior para una mano de `numeroDeGranos` fichas: a la derecha, los botones Confirmar (arriba)
- * y Deshacer (abajo), apilados en el alto de la fila; las fichas en una fila centrada en la banda (con el mismo
- * espacio libre a cada lado que ocupan los botones, para que la fila quede centrada sin tocarlos) y la descripción
- * debajo. Las fichas se escalan para caber con cualquier número y
- * cualquier forma de ventana; una ventana degenerada da tamaños 0, nunca NaN.
+ * Dispone la zona de la mano para `numeroDeGranos` fichas, de arriba abajo: la fila de fichas (con un radio de hasta
+ * `radioFicha` toques, menor si no caben), la descripción en dos líneas, la fila de botones Deshacer, Repetir y
+ * Confirmar, de un toque de alto, y el mazo en dos líneas. En horizontal la pila se centra en el panel.
  */
-/** Medidas comunes de la banda inferior, para la mano y para el mazo. */
-function geometriaInferior(ventana: Ventana, tema: Tema) {
-  const banda = repartirBandas(ventana.ancho, ventana.alto, tema).bandaInferior;
-  const p = tema.mano;
-  const margen = Math.min(banda.ancho, banda.alto) * p.margen;
-  const altoUtil = Math.max(0, banda.alto - 2 * margen);
-  const altoFila = altoUtil * p.fila;
-  const centroFila = banda.y + margen + altoFila / 2;
-  const anchoBoton = Math.max(0, Math.min(banda.ancho * p.anchoBoton, altoUtil * p.anchoBotonPorAlto));
-  return { banda, margen, altoUtil, altoFila, centroFila, anchoBoton };
-}
-
 export function disponerMano(ventana: Ventana, numeroDeGranos: number, tema: Tema = TEMA): DisposicionMano {
-  const { banda, margen, altoUtil, altoFila, centroFila, anchoBoton } = geometriaInferior(ventana, tema);
-  const p = tema.mano;
+  const { medidas: m, zonaMano: banda } = esquema(ventana, tema);
+  const p = tema.disposicion;
+  const { toque, linea, margen, hueco } = m;
   const n = Number.isInteger(numeroDeGranos) && numeroDeGranos > 0 ? numeroDeGranos : 0;
+  const x = banda.x + margen;
+  const ancho = positivo(banda.ancho - 2 * margen);
+  const altoFichas = 2 * p.radioFicha * toque;
+  let y = banda.y + Math.max(margen, (banda.alto - altoPilaMano(m, tema)) / 2);
 
-  const separacion = altoFila * p.separacionBotones;
-  const altoBoton = Math.max(0, Math.min(anchoBoton * p.altoBoton, (altoFila - separacion) / 2));
-  const xBoton = banda.x + banda.ancho - margen - anchoBoton;
-  const confirmar: Rect = { x: xBoton, y: centroFila - separacion / 2 - altoBoton, ancho: anchoBoton, alto: altoBoton };
-  const deshacer: Rect = { x: xBoton, y: centroFila + separacion / 2, ancho: anchoBoton, alto: altoBoton };
+  // n · 2r + (n − 1) · hueco · 2r = ancho, y r ≤ radioFicha toques.
+  const radio = n === 0 ? 0 : positivo(Math.min(p.radioFicha * toque, ancho / (2 * n + 2 * (n - 1) * tema.mano.hueco)));
+  const paso = 2 * radio * (1 + tema.mano.hueco);
+  const centro = x + ancho / 2;
+  const yFichas = y + altoFichas / 2;
+  const fichas = Array.from({ length: n }, (_, i) => ({ x: centro + (i - (n - 1) / 2) * paso, y: yFichas, radio }));
+  y += altoFichas + hueco;
 
-  // Ancho simétrico disponible para la fila: la banda menos el botón y sus márgenes a cada lado.
-  const anchoFila = Math.max(0, banda.ancho - 2 * (2 * margen + anchoBoton));
-  // n · 2r + (n − 1) · hueco · 2r = anchoFila, y 2r ≤ altoFila.
-  const radio = n === 0 ? 0 : Math.min(altoFila / 2, anchoFila / (2 * n + 2 * (n - 1) * p.hueco));
-  const paso = 2 * radio * (1 + p.hueco);
-  const centro = banda.x + banda.ancho / 2;
-  const fichas = Array.from({ length: n }, (_, i) => ({ x: centro + (i - (n - 1) / 2) * paso, y: centroFila, radio }));
+  const descripcion: Rect = { x, y, ancho, alto: 2 * linea };
+  y += descripcion.alto + hueco;
 
-  const descripcion: Rect = {
-    x: banda.x + margen,
-    y: banda.y + margen + altoFila,
-    ancho: Math.max(0, banda.ancho - 2 * margen),
-    alto: altoUtil - altoFila,
-  };
-  return { banda, fichas, descripcion, confirmar, deshacer };
+  const anchoBoton = positivo(Math.min(p.anchoBotonMaximo * toque, (ancho - 2 * hueco) / 3));
+  const xBotones = x + (ancho - 3 * anchoBoton - 2 * hueco) / 2;
+  const boton = (i: number): Rect => ({ x: xBotones + i * (anchoBoton + hueco), y, ancho: anchoBoton, alto: toque });
+  const deshacer = boton(0);
+  const repetir = boton(1);
+  const confirmar = boton(2);
+  y += toque + hueco;
+
+  const mazo: Rect = { x, y, ancho, alto: 2 * linea };
+  return { banda, fichas, descripcion, deshacer, repetir, confirmar, mazo, texto: m.texto };
 }
 
-/**
- * Texto del mazo en la banda inferior: el hueco de la izquierda de la fila de fichas, del mismo ancho que los botones
- * de la derecha (la fila de fichas deja ese espacio libre a cada lado para quedar centrada). Así no pisa las fichas,
- * los botones ni la línea de información, con cualquier número de fichas.
- */
+/** Texto del mazo, bajo los botones de la mano. */
 export function disponerMazo(ventana: Ventana, tema: Tema = TEMA): Rect {
-  const { banda, margen, altoFila, anchoBoton } = geometriaInferior(ventana, tema);
-  return { x: banda.x + margen, y: banda.y + margen, ancho: anchoBoton, alto: altoFila };
+  return disponerMano(ventana, 0, tema).mazo;
 }
 
-export type DisposicionIndicadores = {
-  readonly banda: Rect;
-  /** Fila de arriba: semilla y lado (izquierda), etiqueta de cadena (centro), ritmo y el botón «?» (derecha). */
-  readonly semilla: Rect;
-  readonly etiqueta: Rect;
-  readonly ritmo: Rect;
-  /** Botón discreto de la ayuda, cuadrado, en la esquina superior derecha. */
-  readonly ayuda: Rect;
-  /** Fila de abajo: la barra del medidor, su texto «P / M» a la derecha (fuera de la barra) y las tiradas. */
-  readonly barra: Rect;
-  readonly textoMedidor: Rect;
-  readonly tiradas: Rect;
-};
-
 /**
- * Dispone la banda superior en dos filas sin solapes: arriba, la semilla, la etiqueta de cadena y el ritmo; abajo,
- * la barra del medidor, su texto y las fichas de tiradas. Los anchos son fracciones de la banda, así que todo escala
- * con cualquier forma de ventana; una ventana degenerada da tamaños 0, nunca NaN.
+ * Dispone los indicadores. En vertical, en tres filas: el texto de la partida y el «?»; la etiqueta de cadena y el
+ * botón del ritmo; y la barra del medidor, su texto y las tiradas. En horizontal, en dos: arriba todo menos el medidor,
+ * y debajo el medidor, con la barra solo sobre el tablero.
  */
 export function disponerIndicadores(ventana: Ventana, tema: Tema = TEMA): DisposicionIndicadores {
-  const banda = repartirBandas(ventana.ancho, ventana.alto, tema).bandaSuperior;
-  const margen = Math.min(banda.ancho, banda.alto) * tema.indicadores.margen;
-  const x0 = banda.x + margen;
-  const ancho = Math.max(0, banda.ancho - 2 * margen);
-  const alto = Math.max(0, banda.alto - 2 * margen);
-  const hueco = ancho * 0.02;
-  const huecoFilas = alto * 0.08;
-  const altoArriba = alto * 0.52;
-  const yAbajo = banda.y + margen + altoArriba + huecoFilas;
-  const altoAbajo = Math.max(0, alto - altoArriba - huecoFilas);
-  const yArriba = banda.y + margen;
-
-  // Columnas de cada fila, de izquierda a derecha, con un hueco entre ellas.
-  const columnas = (fracciones: readonly number[], y: number, altoFila: number): Rect[] => {
-    const util = Math.max(0, ancho - hueco * (fracciones.length - 1));
-    let x = x0;
-    return fracciones.map((f) => {
-      const r = { x, y, ancho: util * f, alto: altoFila };
-      x += util * f + hueco;
-      return r;
-    });
-  };
-  const [semilla, etiqueta, ritmo, zonaAyuda] = columnas([0.27, 0.52, 0.15, 0.06], yArriba, altoArriba);
-  const [zonaBarra, textoMedidor, tiradas] = columnas([0.56, 0.22, 0.22], yAbajo, altoAbajo);
-  const vacio: Rect = { x: x0, y: yArriba, ancho: 0, alto: 0 };
-  // La barra ocupa el centro vertical de su zona, algo más baja que el texto.
-  const zona = zonaBarra ?? vacio;
-  const altoBarra = zona.alto * 0.6;
-  const barra: Rect = { x: zona.x, y: zona.y + (zona.alto - altoBarra) / 2, ancho: zona.ancho, alto: altoBarra };
-  // El botón de ayuda: el mayor cuadrado que cabe en su columna, pegado a la derecha y centrado en vertical.
-  const za = zonaAyuda ?? vacio;
-  const lado = Math.min(za.ancho, za.alto);
-  const ayuda: Rect = { x: za.x + za.ancho - lado, y: za.y + (za.alto - lado) / 2, ancho: lado, alto: lado };
-  return {
-    banda,
-    semilla: semilla ?? vacio,
-    etiqueta: etiqueta ?? vacio,
-    ritmo: ritmo ?? vacio,
-    ayuda,
-    barra,
-    textoMedidor: textoMedidor ?? vacio,
-    tiradas: tiradas ?? vacio,
-  };
+  return esquema(ventana, tema).indicadores;
 }
 
 /** Fichas de tiradas dentro de `area`: `n` círculos iguales en fila, centrados, sin solaparse. */
@@ -225,47 +347,178 @@ export function disponerFichasTiradas(area: Rect, n: number): Ficha[] {
   return Array.from({ length: total }, (_, i) => ({ x: centro + (i - (total - 1) / 2) * paso, y, radio }));
 }
 
+/** Una pieza de una columna: su alto y su ancho. */
+type Pieza = { readonly alto: number; readonly ancho: number };
+
+/**
+ * Apila `piezas` centradas en `zona`, con `hueco` entre ellas y al menos `margen` arriba y abajo. Si no caben, reduce
+ * todos los altos (y los huecos) en la misma proporción, `escala`, para que quien dibuja reduzca también el texto.
+ */
+function apilar(zona: Rect, piezas: readonly Pieza[], hueco: number, margen: number): { rects: Rect[]; escala: number } {
+  const total = piezas.reduce((suma, p) => suma + p.alto, 0) + hueco * Math.max(0, piezas.length - 1);
+  const disponible = positivo(zona.alto - 2 * margen);
+  const escala = total > disponible ? disponible / total : 1;
+  let y = zona.y + (zona.alto - total * escala) / 2;
+  const rects = piezas.map((p) => {
+    const r = { x: zona.x + (zona.ancho - p.ancho) / 2, y, ancho: p.ancho, alto: p.alto * escala };
+    y += r.alto + hueco * escala;
+    return r;
+  });
+  return { rects, escala };
+}
+
+/** Ancho de las columnas de los paneles: el de la ventana menos los márgenes, sin pasar de unas 50 letras. */
+function anchoColumna(zona: Rect, m: Medidas): number {
+  return positivo(Math.min(zona.ancho - 2 * m.margen, 30 * m.texto));
+}
+
+/** Ancho de los botones de los paneles. */
+const anchoBotonPanel = (columna: number, m: Medidas): number => Math.min(columna, 6 * m.toque);
+
 export type DisposicionFinDeRonda = {
-  /** Cubre la banda central, donde está el tablero. */
+  /** Cubre todo lo que hay bajo los indicadores: el tablero y la mano. */
   readonly velo: Rect;
   readonly titulo: Rect;
-  /** Una línea por dato del resultado: los puntos, las tiradas usadas y las estadísticas de la sesión. */
+  /** Una fila por dato del resultado (hasta dos líneas): los puntos, las tiradas usadas y la sesión. */
   readonly lineas: readonly Rect[];
+  /** El botón primario de continuar. */
   readonly boton: Rect;
-  /** La pista de copiar el registro, bajo el botón. */
+  /** El botón de ver otra vez la última cascada; de tamaño 0 si no se puede. */
+  readonly repetir: Rect;
+  /** La pista de copiar el registro, abajo (solo con teclado). */
   readonly pista: Rect;
+  /** Tamaño de letra de las líneas; el título es 1,6 veces mayor. */
+  readonly texto: number;
+};
+
+/** El título de los paneles, en veces el texto normal. */
+export const ESCALA_TITULO = 1.6;
+
+/** Las líneas que se reservan a cada dato de un panel: una si la columna es ancha y dos si es estrecha. */
+const lineasPorDato = (columna: number, m: Medidas, tema: Tema): number =>
+  columna >= 40 * m.texto * tema.disposicion.anchoCaracter ? 1 : 2;
+
+/**
+ * Las piezas de dos botones de un panel: en horizontal, una fila con los dos (a la izquierda el secundario, a la
+ * derecha el primario, como en la mano); en vertical, uno debajo del otro (el primario arriba).
+ */
+function piezasDosBotones(columna: number, m: Medidas): Pieza[] {
+  if (m.orientacion === 'horizontal') {
+    const ancho = Math.min((columna - m.hueco) / 2, 6 * m.toque);
+    return [{ alto: m.toque, ancho: positivo(2 * ancho + m.hueco) }];
+  }
+  const ancho = anchoBotonPanel(columna, m);
+  return [
+    { alto: m.toque, ancho },
+    { alto: m.toque, ancho },
+  ];
+}
+
+/** Los dos botones de `piezasDosBotones` ya apilados: `[primario, secundario]`. */
+function dosBotones(rects: readonly Rect[], m: Medidas): [Rect, Rect] {
+  const [a = VACIO, b] = rects;
+  if (b !== undefined) return [a, b];
+  const ancho = positivo((a.ancho - m.hueco) / 2);
+  return [
+    { x: a.x + a.ancho - ancho, y: a.y, ancho, alto: a.alto },
+    { x: a.x, y: a.y, ancho, alto: a.alto },
+  ];
+}
+
+/** Qué lleva el fin de ronda, además del título, las líneas y el botón de continuar. */
+export type OpcionesFin = {
+  /** El botón de ver otra vez la última cascada. */
+  readonly conRepetir?: boolean;
+  /** La pista de copiar el registro (solo tiene sentido con teclado). Por defecto, sí. */
+  readonly conPista?: boolean;
+  /** Los textos de las cuatro líneas, para darle a cada una las líneas que ocupa. */
+  readonly lineas?: readonly string[];
 };
 
 /**
- * Dispone el fin de ronda o de partida: un velo sobre la banda central y, dentro, el título, las cuatro líneas del
- * resultado, el botón de continuar y la pista de copiar, apilados y centrados. La columna se escala con el menor de los lados del velo, así que cabe en
- * cualquier ventana; una ventana degenerada da tamaños 0, nunca NaN.
+ * Dispone el fin de ronda o de partida: un velo bajo los indicadores y, dentro, una columna centrada con el título,
+ * las cuatro líneas del resultado, el botón de continuar, el de repetir la última cascada (con `conRepetir`; en
+ * horizontal, a su izquierda) y la pista de copiar (con `conPista`; si no, de tamaño 0). Con los textos de las
+ * `lineas`, cada una tiene las líneas que ocupa a su ancho (y una vacía, ninguna); sin ellos, una o dos según el ancho.
+ * Los botones miden un toque de alto; si la columna no cabe, todo se reduce en proporción.
  */
-export function disponerFinDeRonda(ventana: Ventana, tema: Tema = TEMA): DisposicionFinDeRonda {
-  const velo = repartirBandas(ventana.ancho, ventana.alto, tema).bandaCentral;
-  const margen = Math.min(velo.ancho, velo.alto) * 0.08;
-  const ancho = Math.max(0, velo.ancho - 2 * margen);
-  const alto = Math.max(0, velo.alto - 2 * margen);
-  // Alto de la columna: limitado por el alto disponible y por el ancho, para no estirarse en ventanas anchas.
-  const columna = Math.min(alto, ancho * 0.7);
-  const hueco = columna * 0.045;
-  let y = velo.y + margen + (alto - columna) / 2;
-  const fila = (fraccion: number, anchoFila: number): Rect => {
-    const r = { x: velo.x + (velo.ancho - anchoFila) / 2, y, ancho: anchoFila, alto: columna * fraccion };
-    y += r.alto + hueco;
-    return r;
+export function disponerFinDeRonda(ventana: Ventana, opciones: OpcionesFin = {}, tema: Tema = TEMA): DisposicionFinDeRonda {
+  const { conRepetir = false, conPista = true, lineas } = opciones;
+  const { medidas: m, debajo: velo } = esquema(ventana, tema);
+  const columna = anchoColumna(velo, m);
+  const porDefecto = lineasPorDato(columna, m, tema);
+  const dato = (i: number): Pieza => {
+    const texto = lineas?.[i];
+    const n = texto === undefined ? porDefecto : texto === '' ? 0 : lineasEstimadas(texto, m.texto, columna, tema);
+    return { alto: n * m.linea, ancho: columna };
   };
-  // 0,18 + 4 × 0,085 + 0,14 + 0,06 de alto, más seis huecos de 0,045: 0,99 de la columna.
-  const titulo = fila(0.18, ancho);
-  const lineas = [fila(0.085, ancho), fila(0.085, ancho), fila(0.085, ancho), fila(0.085, ancho)];
-  const boton = fila(0.14, Math.min(ancho, columna * 1.1));
-  const pista = fila(0.06, ancho);
-  return { velo, titulo, lineas, boton, pista };
+  const botones = conRepetir ? piezasDosBotones(columna, m) : [{ alto: m.toque, ancho: anchoBotonPanel(columna, m) }];
+  const { rects, escala } = apilar(
+    velo,
+    [
+      { alto: ESCALA_TITULO * m.linea, ancho: columna },
+      dato(0),
+      dato(1),
+      dato(2),
+      dato(3),
+      ...botones,
+      ...(conPista ? [{ alto: m.linea, ancho: columna }] : []),
+    ],
+    m.hueco,
+    m.hueco,
+  );
+  const [titulo = VACIO, l1 = VACIO, l2 = VACIO, l3 = VACIO, l4 = VACIO] = rects;
+  const filaBotones = rects.slice(5, 5 + botones.length);
+  const primero = filaBotones[0] ?? VACIO;
+  const [continuar, repetir] = conRepetir ? dosBotones(filaBotones, m) : [primero, { ...primero, ancho: 0, alto: 0 }];
+  const ultimo = rects.at(-1) ?? VACIO;
+  const pista = conPista ? ultimo : { ...ultimo, y: ultimo.y + ultimo.alto, alto: 0 };
+  return { velo, titulo, lineas: [l1, l2, l3, l4], boton: continuar, repetir, pista, texto: m.texto * escala };
+}
+
+/** Panel de la partida guardada: el velo del fin, el título, dos líneas y los botones «Continuar» y «Nueva partida». */
+export type DisposicionReanudar = {
+  readonly velo: Rect;
+  readonly titulo: Rect;
+  readonly lineas: readonly [Rect, Rect];
+  /** Botón primario: seguir con la partida guardada. */
+  readonly continuar: Rect;
+  /** Empezar una partida nueva (borra la guardada). */
+  readonly nueva: Rect;
+  /** Tamaño de letra de las líneas; el título es `ESCALA_TITULO` veces mayor. */
+  readonly texto: number;
+};
+
+/**
+ * Dispone el panel de la partida guardada como el fin de ronda: título, dos líneas y los dos botones (apilados en
+ * vertical; en una fila en horizontal, con «Continuar» a la derecha).
+ */
+export function disponerReanudar(ventana: Ventana, tema: Tema = TEMA): DisposicionReanudar {
+  const { medidas: m, debajo: velo } = esquema(ventana, tema);
+  const columna = anchoColumna(velo, m);
+  const linea: Pieza = { alto: lineasPorDato(columna, m, tema) * m.linea, ancho: columna };
+  const botones = piezasDosBotones(columna, m);
+  const { rects, escala } = apilar(velo, [{ alto: ESCALA_TITULO * m.linea, ancho: columna }, linea, linea, ...botones], m.hueco, m.hueco);
+  const [titulo = VACIO, primera = VACIO, segunda = VACIO] = rects;
+  const [continuar, nueva] = dosBotones(rects.slice(3), m);
+  return { velo, titulo, lineas: [primera, segunda], continuar, nueva, texto: m.texto * escala };
+}
+
+/** Qué botón del panel de la partida guardada cae bajo `punto`, o `null`. */
+export function botonReanudarEn(punto: Punto, d: DisposicionReanudar): 'continuar' | 'nueva' | null {
+  if (contiene(d.continuar, punto)) return 'continuar';
+  if (contiene(d.nueva, punto)) return 'nueva';
+  return null;
 }
 
 /** Si `punto` cae dentro del botón de continuar del fin («Otra ronda», «Siguiente ronda» o «Nueva partida»). */
 export function botonContinuarEn(punto: Punto, fin: DisposicionFinDeRonda): boolean {
   return contiene(fin.boton, punto);
+}
+
+/** Si `punto` cae dentro del botón de repetir del fin. */
+export function botonRepetirFinEn(punto: Punto, fin: DisposicionFinDeRonda): boolean {
+  return contiene(fin.repetir, punto);
 }
 
 const contiene = (r: Rect, p: Punto): boolean => p.x >= r.x && p.x < r.x + r.ancho && p.y >= r.y && p.y < r.y + r.alto;
@@ -278,6 +531,19 @@ export function celdaEn(punto: Punto, disposicion: Disposicion): Punto | null {
   return null;
 }
 
+/**
+ * Celda más cercana a `punto` dentro del tablero (también en los huecos entre celdas), o `null` fuera de él. Para el
+ * dedo, que no apunta tan fino como el ratón.
+ */
+export function celdaCercanaEn(punto: Punto, d: Disposicion): Punto | null {
+  if (!contiene(d.tablero, punto)) return null;
+  const paso = d.celda + d.hueco;
+  if (!(paso > 0)) return null;
+  const lado = d.celdas.length;
+  const limitar = (v: number): number => Math.min(lado - 1, Math.max(0, Math.floor(v)));
+  return { x: limitar((punto.x - d.tablero.x + d.hueco / 2) / paso), y: limitar((punto.y - d.tablero.y + d.hueco / 2) / paso) };
+}
+
 /** Si `punto` cae dentro del botón Confirmar. */
 export function botonConfirmarEn(punto: Punto, mano: DisposicionMano): boolean {
   return contiene(mano.confirmar, punto);
@@ -288,6 +554,11 @@ export function botonDeshacerEn(punto: Punto, mano: DisposicionMano): boolean {
   return contiene(mano.deshacer, punto);
 }
 
+/** Si `punto` cae dentro del botón Repetir de la mano. */
+export function botonRepetirEn(punto: Punto, mano: DisposicionMano): boolean {
+  return contiene(mano.repetir, punto);
+}
+
 /** Índice de la ficha bajo `punto` (dentro de su círculo), o `null` fuera de toda ficha y en los huecos. */
 export function fichaEn(punto: Punto, mano: DisposicionMano): number | null {
   const indice = mano.fichas.findIndex((f) => f.radio > 0 && Math.hypot(punto.x - f.x, punto.y - f.y) <= f.radio);
@@ -296,6 +567,7 @@ export function fichaEn(punto: Punto, mano: DisposicionMano): number | null {
 
 /** Toda la disposición de la pantalla para una ronda: lo único que depende de la ronda es el tablero (por su lado). */
 export type DisposicionPantalla = {
+  readonly medidas: Medidas;
   readonly tablero: Disposicion;
   readonly mano: DisposicionMano;
   readonly mazo: Rect;
@@ -306,15 +578,23 @@ export type DisposicionPantalla = {
 /**
  * Disposición completa de la pantalla para una ventana, el lado de la ronda y el número de fichas de su mano. El render
  * la recalcula en cada dibujo a partir del estado mostrado, así que al pasar a una ronda con otro lado el tablero se
- * rehace con el lado nuevo; la mano, el mazo, los indicadores y el fin no dependen del lado.
+ * rehace con el lado nuevo. `conRepetir` dice si el fin lleva el botón de repetir la última cascada.
  */
-export function disponerPantalla(ventana: Ventana, lado: number, fichas: number, tema: Tema = TEMA): DisposicionPantalla {
+export function disponerPantalla(
+  ventana: Ventana,
+  lado: number,
+  fichas: number,
+  conRepetir = false,
+  tema: Tema = TEMA,
+): DisposicionPantalla {
+  const mano = disponerMano(ventana, fichas, tema);
   return {
+    medidas: medidas(ventana, tema),
     tablero: disponer(ventana.ancho, ventana.alto, lado, tema),
-    mano: disponerMano(ventana, fichas, tema),
-    mazo: disponerMazo(ventana, tema),
+    mano,
+    mazo: mano.mazo,
     indicadores: disponerIndicadores(ventana, tema),
-    fin: disponerFinDeRonda(ventana, tema),
+    fin: disponerFinDeRonda(ventana, { conRepetir }, tema),
   };
 }
 
@@ -323,44 +603,49 @@ export function botonAyudaEn(punto: Punto, indicadores: DisposicionIndicadores):
   return contiene(indicadores.ayuda, punto);
 }
 
-/** Panel «Cómo se juega»: un velo sobre la banda central con el título, una fila por frase y la pista de cierre. */
+/** Si `punto` cae dentro del botón del ritmo. */
+export function botonRitmoEn(punto: Punto, indicadores: DisposicionIndicadores): boolean {
+  return contiene(indicadores.ritmo, punto);
+}
+
+/** Panel «Cómo se juega»: un velo sobre toda la ventana con el título, una fila por frase y la pista de cierre. */
 export type DisposicionAyuda = {
   readonly velo: Rect;
   readonly titulo: Rect;
   readonly lineas: readonly Rect[];
   readonly cierre: Rect;
+  /** Tamaño de letra de las frases y del cierre; el título es `ESCALA_TITULO` veces mayor. */
+  readonly texto: number;
 };
 
 /**
- * Dispone el panel de ayuda con `n` frases sobre la banda central, en una columna centrada y escalada con el menor de
- * sus lados, como el fin de ronda. Una ventana degenerada da tamaños 0, nunca NaN.
+ * Dispone el panel de ayuda sobre toda la ventana, en una columna centrada: cada frase tiene las líneas que ocupa a su
+ * ancho (`lineasEstimadas`), con el texto normal; si no cabe, todo se reduce en proporción.
  */
-export function disponerAyuda(ventana: Ventana, n: number, tema: Tema = TEMA): DisposicionAyuda {
-  const velo = repartirBandas(ventana.ancho, ventana.alto, tema).bandaCentral;
-  const margen = Math.min(velo.ancho, velo.alto) * 0.06;
-  const ancho = Math.max(0, velo.ancho - 2 * margen);
-  const alto = Math.max(0, velo.alto - 2 * margen);
-  const filas = Math.max(0, Math.floor(n));
-  // Título de 1,6 filas, `filas` frases y la pista de cierre de 0,8, con un hueco de 0,25 filas entre piezas.
-  const unidades = 1.6 + filas + 0.8 + 0.25 * (filas + 1);
-  const fila = unidades > 0 ? Math.min(alto / unidades, ancho * 0.07) : 0;
-  const hueco = fila * 0.25;
-  let y = velo.y + margen + (alto - fila * unidades) / 2;
-  const pieza = (fraccion: number): Rect => {
-    const r = { x: velo.x + margen, y, ancho, alto: fila * fraccion };
-    y += r.alto + hueco;
-    return r;
-  };
-  const titulo = pieza(1.6);
-  const lineas = Array.from({ length: filas }, () => pieza(1));
-  const cierre = pieza(0.8);
-  return { velo, titulo, lineas, cierre };
+export function disponerAyuda(
+  ventana: Ventana,
+  textos: { readonly lineas: readonly string[]; readonly cierre: string },
+  tema: Tema = TEMA,
+): DisposicionAyuda {
+  const m = medidas(ventana, tema);
+  const velo: Rect = { x: 0, y: 0, ancho: m.ancho, alto: m.alto };
+  const columna = anchoColumna(velo, m);
+  const pieza = (texto: string): Pieza => ({ alto: lineasEstimadas(texto, m.texto, columna, tema) * m.linea, ancho: columna });
+  const { rects, escala } = apilar(
+    velo,
+    [{ alto: ESCALA_TITULO * m.linea, ancho: columna }, ...textos.lineas.map(pieza), pieza(textos.cierre)],
+    m.hueco,
+    m.margen,
+  );
+  const [titulo = VACIO, ...resto] = rects;
+  const cierre = resto.pop() ?? VACIO;
+  return { velo, titulo, lineas: resto, cierre, texto: m.texto * escala };
 }
 
 /**
- * La línea de la narración guiada: la línea de información bajo la mano, que durante una cascada no tiene otro uso.
- * Está fuera del tablero y del trayecto de los puntos viajeros (`trayectoPunto`, del tablero hacia arriba), lejos de
- * la etiqueta de cadena (en la banda superior) y no se mueve con el temblor, que solo desplaza el tablero.
+ * La línea de la narración guiada: la descripción de la mano, que durante una cascada no tiene otro uso. Está fuera
+ * del tablero y del trayecto de los puntos viajeros (`trayectoPunto`, del tablero hacia arriba), lejos de la etiqueta
+ * de cadena (en los indicadores) y no se mueve con el temblor, que solo desplaza el tablero.
  */
 export function disponerNarracion(ventana: Ventana, tema: Tema = TEMA): Rect {
   return disponerMano(ventana, 0, tema).descripcion;

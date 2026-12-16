@@ -16,7 +16,7 @@ import type { RegistroRonda } from '../src/registro.ts';
 /** Almacén falso en memoria, como `localStorage`. */
 function almacenFalso(inicial: Record<string, string> = {}): Almacen & { datos: Record<string, string> } {
   const datos = { ...inicial };
-  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v) };
+  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v), removeItem: (k) => void Reflect.deleteProperty(datos, k) };
 }
 
 /**
@@ -41,6 +41,7 @@ function banco(modo: Modo, semilla = 7, almacen: Almacen = almacenFalso(), guia:
       fijarSesion: (info) => sesiones.push(info),
       mostrarMensaje: (texto) => mensajes.push(texto),
       abrirAyuda: () => void ayudas++,
+      ofrecerReanudar: () => undefined,
     },
     entorno: {
       ahoraMs: () => (reloj += 1000),
@@ -65,7 +66,7 @@ function banco(modo: Modo, semilla = 7, almacen: Almacen = almacenFalso(), guia:
     const { ui, partida } = ultima();
     const meta = ui.estado.config.meta;
     const estado: Estado = { ...ui.estado, fase: resultado, puntos: resultado === 'ganada' ? meta : meta - 1, tiradasRestantes: 0 };
-    juego.alConfirmar([{ tipo: 'OleadaTerminada', k: 1, derrumbes: 3, granosFuera: 1, puntosGanados: 100 }]);
+    juego.alConfirmar([{ tipo: 'OleadaTerminada', k: 1, derrumbes: 3, granosFuera: 1, puntosGanados: 100 }], estado);
     fase = faseDeFlujo({ animando: false, estado, partida });
     if (esFinDeRonda(fase)) juego.alFinDeRonda(estado);
     return fase;
@@ -272,6 +273,9 @@ const almacenRoto: Almacen = {
     throw new Error('SecurityError');
   },
   setItem: () => {
+    throw new Error('SecurityError');
+  },
+  removeItem: () => {
     throw new Error('SecurityError');
   },
 };

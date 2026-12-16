@@ -212,7 +212,7 @@ describe('guiaActiva', () => {
 /** Almacén falso en memoria. */
 function almacenFalso(inicial: Record<string, string> = {}): Almacen & { datos: Record<string, string> } {
   const datos = { ...inicial };
-  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v) };
+  return { datos, getItem: (k) => datos[k] ?? null, setItem: (k, v) => void (datos[k] = v), removeItem: (k) => void Reflect.deleteProperty(datos, k) };
 }
 
 describe('preferencias', () => {
@@ -246,6 +246,9 @@ describe('preferencias', () => {
         throw new Error('SecurityError');
       },
       setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {
         throw new Error('QuotaExceededError');
       },
     };
@@ -329,9 +332,9 @@ describe('disposición de la ayuda y de la narración', () => {
   });
 
   it.each(VENTANAS)('ventana %i×%i: el panel cabe en la banda central, con sus piezas en orden y sin solaparse', (ancho, alto) => {
-    const d = disponerAyuda({ ancho, alto }, 5);
+    const d = disponerAyuda({ ancho, alto }, describirAyuda(CONFIG_INICIAL));
     const piezas = [d.titulo, ...d.lineas, d.cierre];
-    expect(d.lineas).toHaveLength(5);
+    expect(d.lineas).toHaveLength(describirAyuda(CONFIG_INICIAL).lineas.length);
     for (const r of piezas) {
       expect(r.alto).toBeGreaterThan(0);
       expect(r.y).toBeGreaterThanOrEqual(d.velo.y - 1e-9);
@@ -341,7 +344,7 @@ describe('disposición de la ayuda y de la narración', () => {
   });
 
   it('una ventana degenerada da tamaños 0, nunca NaN', () => {
-    const d = disponerAyuda({ ancho: 0, alto: 0 }, 5);
+    const d = disponerAyuda({ ancho: 0, alto: 0 }, describirAyuda(CONFIG_INICIAL));
     for (const r of [d.titulo, ...d.lineas, d.cierre]) expect(Number.isNaN(r.alto) || Number.isNaN(r.y)).toBe(false);
   });
 });

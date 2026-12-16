@@ -2,16 +2,6 @@
 // sustituirá estos valores sin tocar la lógica de presentación.
 import type { TipoGrano } from '@pila/core';
 
-/** Reparto vertical de la ventana en tres bandas horizontales; las fracciones suman 1. */
-export type Bandas = {
-  /** Indicadores (puntos, meta, tiradas): arriba. */
-  readonly superior: number;
-  /** Tablero: en el centro. */
-  readonly central: number;
-  /** Mano: abajo. */
-  readonly inferior: number;
-};
-
 /** Aspecto de una ficha de la mano según su tipo de grano. */
 export type AspectoFicha = {
   readonly forma: 'circulo' | 'estrella';
@@ -27,6 +17,43 @@ export type AspectoBoton = { readonly fondo: number; readonly texto: number };
 
 /** Curvas de aceleración disponibles para los granos en vuelo (ver `aplicarCurva` en `cascada.ts`). */
 export type Curva = 'lineal' | 'entradaSalidaCuadratica' | 'entradaSalidaCubica';
+
+/**
+ * Disposición adaptable: casi todo se mide en «toques», el lado mínimo de un objetivo táctil. Con una ventana de al menos
+ * `ventanaMinima` (en vertical, `corto × largo`; en horizontal, al revés) el toque no baja de `toqueMinimo` px y el texto
+ * de `textoMinimo` px; en ventanas más pequeñas todo se reduce en proporción.
+ */
+export type ParametrosDisposicion = {
+  readonly toqueMinimo: number;
+  readonly textoMinimo: number;
+  readonly ventanaMinima: { readonly corto: number; readonly largo: number };
+  /** El toque crece con la ventana: como mínimo esta fracción del menor de sus lados. */
+  readonly toquePorLado: number;
+  /** El texto crece con el toque: como mínimo esta fracción de él. */
+  readonly textoPorToque: number;
+  /** Margen exterior y hueco entre piezas, en toques. */
+  readonly margen: number;
+  readonly hueco: number;
+  /** Ancho medio de un carácter y alto de una línea, como fracción del tamaño de letra (para estimar el texto). */
+  readonly anchoCaracter: number;
+  readonly interlineado: number;
+  /** En horizontal: ancho mínimo del panel de la mano, en toques. */
+  readonly panelMinimo: number;
+  /**
+   * En horizontal: espacio libre a cada lado del tablero, como fracción de su lado, para que los puntos viajeros que
+   * nacen en el borde no lleguen al panel de la mano.
+   */
+  readonly holguraTablero: number;
+  /** Radio máximo de una ficha de la mano, en toques. */
+  readonly radioFicha: number;
+  /** Ancho del botón de ritmo y de la zona de las tiradas, en toques. */
+  readonly anchoRitmo: number;
+  readonly anchoTiradas: number;
+  /** Alto de la fila del medidor, en toques. */
+  readonly altoMedidor: number;
+  /** Ancho máximo de un botón de la mano, en toques. */
+  readonly anchoBotonMaximo: number;
+};
 
 export type Tema = {
   readonly colores: {
@@ -50,18 +77,14 @@ export type Tema = {
      */
     readonly error: number;
   };
-  readonly bandas: Bandas;
+  readonly disposicion: ParametrosDisposicion;
   readonly proporciones: {
-    /** Margen interior de la banda central, como fracción del menor de sus lados. */
-    readonly margenTablero: number;
     /** Hueco entre celdas, como fracción del lado de una celda. */
     readonly huecoCelda: number;
     /** Radio de las esquinas, como fracción del lado de una celda. */
     readonly radioCelda: number;
     /** Tamaño del número de respaldo (10 granos o más), como fracción del lado de una celda. */
     readonly textoCelda: number;
-    /** Tamaño del texto de la banda superior, como fracción de su alto. */
-    readonly textoInformacion: number;
   };
   /**
    * Puntos de grano, en fracciones del lado de la celda y medidos desde su centro. Con el desplazamiento y el radio
@@ -89,25 +112,14 @@ export type Tema = {
     /** Grosor de cada trazo, como fracción del lado de la celda. */
     readonly grosor: number;
   };
-  /** Banda inferior: la mano, la descripción del grano seleccionado y el botón Deshacer. */
+  /** Aspecto de la mano y de sus botones; su disposición la da `disponerMano`. */
   readonly mano: {
-    /** Margen interior de la banda, como fracción del menor de sus lados. */
-    readonly margen: number;
-    /** Alto de la fila de fichas, como fracción del alto útil de la banda; el resto es para la descripción. */
-    readonly fila: number;
     /** Hueco entre fichas, como fracción del diámetro de una ficha. */
     readonly hueco: number;
-    /** Ancho máximo del botón, como fracción del ancho de la banda y como múltiplo de su alto útil. */
-    readonly anchoBoton: number;
-    readonly anchoBotonPorAlto: number;
-    /** Alto de cada botón como fracción de su ancho (sin pasar de su mitad de la fila). */
-    readonly altoBoton: number;
-    /** Separación vertical entre Confirmar (arriba) y Deshacer (abajo), como fracción del alto de la fila. */
-    readonly separacionBotones: number;
+    /** Radio de las esquinas de un botón, como fracción de su alto. */
     readonly radioBoton: number;
-    /** Tamaño del texto del botón y de la descripción, como fracción del alto de su rectángulo. */
+    /** Tamaño máximo del texto de un botón, como fracción de su alto (también se limita por su ancho). */
     readonly textoBoton: number;
-    readonly textoDescripcion: number;
     /** Opacidad de fichas y botones mientras la interacción está bloqueada (cascada en curso o ronda terminada). */
     readonly alfaBloqueada: number;
   };
@@ -188,8 +200,6 @@ export type Tema = {
   };
   /** Indicadores de la ronda: medidor de desborde, tiradas, mazo y celdas cargadas. */
   readonly indicadores: {
-    /** Margen interior de la banda superior, como fracción del menor de sus lados. */
-    readonly margen: number;
     readonly medidor: {
       /** Fondo de la barra. */
       readonly barra: number;
@@ -247,9 +257,6 @@ export type Tema = {
   };
 };
 
-/** Bandas iniciales: 12 % de indicadores, 63 % de tablero y 25 % de mano. */
-export const BANDAS_INICIALES: Bandas = { superior: 0.12, central: 0.63, inferior: 0.25 };
-
 export const TEMA: Tema = {
   colores: {
     fondo: 0x0a0420,
@@ -261,27 +268,35 @@ export const TEMA: Tema = {
     fantasmaSobreVacia: 0xf5f0ff,
     error: 0xf1a08a,
   },
-  bandas: BANDAS_INICIALES,
+  disposicion: {
+    toqueMinimo: 44,
+    textoMinimo: 14,
+    ventanaMinima: { corto: 320, largo: 480 },
+    toquePorLado: 0.075,
+    textoPorToque: 0.32,
+    margen: 0.25,
+    hueco: 0.15,
+    anchoCaracter: 0.6,
+    interlineado: 1.3,
+    panelMinimo: 6.8,
+    holguraTablero: 0.2,
+    radioFicha: 0.575,
+    anchoRitmo: 2.4,
+    anchoTiradas: 2.2,
+    altoMedidor: 0.6,
+    anchoBotonMaximo: 4,
+  },
   proporciones: {
-    margenTablero: 0.05,
     huecoCelda: 0.08,
     radioCelda: 0.14,
     textoCelda: 0.42,
-    textoInformacion: 0.28,
   },
   granos: { desplazamiento: 0.25, radio: 0.085, grosorFantasma: 0.3, candidata: { grosor: 0.2, alfa: 0.65 } },
   contornoPrevisto: { exterior: 0xff3d00, interior: 0x0a0420, grosor: 0.045 },
   mano: {
-    margen: 0.06,
-    fila: 0.62,
     hueco: 0.3,
-    anchoBoton: 0.2,
-    anchoBotonPorAlto: 1.4,
-    altoBoton: 0.4,
-    separacionBotones: 0.08,
     radioBoton: 0.25,
     textoBoton: 0.42,
-    textoDescripcion: 0.45,
     alfaBloqueada: 0.4,
   },
   fichas: {
@@ -328,7 +343,6 @@ export const TEMA: Tema = {
     ritmo: { tamano: 0.6, color: 0xb8aee0 },
   },
   indicadores: {
-    margen: 0.08,
     medidor: {
       barra: 0x22144d,
       relleno: { bajo: 0x00e5ff, medio: 0xffe600, lleno: 0xff2e93 },

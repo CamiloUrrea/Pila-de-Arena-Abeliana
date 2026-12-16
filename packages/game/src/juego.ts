@@ -8,6 +8,8 @@ import type { Almacen } from './almacenamiento.ts';
 import type { EstadoInterfaz } from './controlador.ts';
 import { aCsv } from './exportacion.ts';
 import type { ErrorExportacion } from './exportacion.ts';
+import { borrarPartida, guardarPartida, leerPartida, retomarPartida, seguimientoAGuardar } from './guardado.ts';
+import type { ErrorGuardado, PartidaGuardada } from './guardado.ts';
 import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
 import { partidaTerminada, resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
@@ -28,6 +30,7 @@ import type { RondaJuego } from './rondas.ts';
 import { crearPreferencias } from './preferencias.ts';
 import { resumenSesion } from './sesion.ts';
 import { TEXTOS, describirError, describirSesion, describirSesionPartidas } from './textos.ts';
+import type { OfertaReanudar } from './textos.ts';
 
 /**
  * Una ronda para mostrar: su estado de interfaz inicial (con la configuración de la ronda, y con ella su lado) y la
@@ -58,6 +61,11 @@ export type EscenaJuego = {
   readonly mostrarMensaje: (texto: string, error?: boolean) => void;
   /** Abre el panel «Cómo se juega» (con la configuración de la ronda mostrada). */
   readonly abrirAyuda: () => void;
+  /**
+   * Ofrece retomar una partida guardada: la escena ya muestra la ronda guardada (con `mostrarRonda`) y la tapa con un
+   * panel con «Continuar» y «Nueva partida», que contesta con `alRetomar`.
+   */
+  readonly ofrecerReanudar: (oferta: OfertaReanudar) => void;
 };
 
 /** Lo que el controlador usa del navegador, inyectado. */
@@ -105,7 +113,13 @@ export type Juego = {
   readonly alFinRepeticion: () => void;
   /** La persona abrió el panel de ayuda (tecla o botón); la apertura automática de la primera visita ya la cuenta `iniciar`. */
   readonly alAbrirAyuda: () => void;
-  readonly alConfirmar: (eventos: readonly Evento[]) => void;
+  /**
+   * Una tirada confirmada, con sus eventos y el estado del núcleo tras ella. En una partida la guarda (o borra el
+   * guardado si la partida terminó con ella).
+   */
+  readonly alConfirmar: (eventos: readonly Evento[], estado: Estado) => void;
+  /** La persona contestó al panel de la partida guardada: seguir con ella o empezar una nueva (que la borra). */
+  readonly alRetomar: (eleccion: 'continuar' | 'nueva') => void;
   readonly alDeshacer: () => void;
   /** La ronda en curso terminó (tras su última cascada), con su estado final. */
   readonly alFinDeRonda: (estado: Estado) => void;
@@ -169,6 +183,56 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
   const nuevoSeguimiento = (r: RondaJuego): Seguimiento =>
     seguimientoNuevo({ semilla: r.semilla, lado: r.ui.estado.config.lado, inicioMs: entorno.ahoraMs() });
   let seguimiento = nuevoSeguimiento(actual);
+
+  // Partida guardada: solo en modo partida (la práctica no se guarda). Una que no se puede leer se borra y se avisa;
+  // un almacén que falla solo se avisa. Si se puede retomar, `iniciar` la ofrece.
+  let pendiente: PartidaGuardada | null = null;
+  let avisoGuardado: string | null = null;
+  /** Si ya se avisó de un fallo del almacén al guardar o al leer: una vez por sesión basta. */
+  let guardadoFallido = false;
+  const guardaPartidas = modo.tipo === 'partida';
+  if (guardaPartidas) {
+    const g = leerPartida(almacen);
+    if (g.ok) pendiente = g.valor;
+    else {
+      avisoGuardado = describirError(g.error);
+      if (g.error.tipo === 'GuardadoInvalido') borrarPartida(almacen);
+      else guardadoFallido = true;
+    }
+  }
+  const resultadoGuardado = (r: Resultado<void, ErrorGuardado>): void => {
+    if (r.ok || guardadoFallido) return;
+    guardadoFallido = true;
+    escena.mostrarMensaje(describirError(r.error), false);
+  };
+  /**
+   * Tras una tirada confirmada de una partida: si la ronda sigue, se guarda tal cual; si se ganó una ronda que no es la
+   * última, se guarda la partida en `rondaGanada` (al retomar se empieza la siguiente); si la partida terminó, se borra.
+   */
+  const guardarTras = (estado: Estado): void => {
+    const { partida } = actual;
+    if (!guardaPartidas || partida === null || partida.fase !== 'jugando') return;
+    const tras = estado.fase === 'colocando' ? partida : terminarRonda(partida, estado.fase);
+    if (tras.fase === 'jugando' || tras.fase === 'rondaGanada') {
+      resultadoGuardado(guardarPartida(almacen, { partida: tras, estado, seguimiento: seguimientoAGuardar(seguimiento, entorno.ahoraMs()) }));
+    } else {
+      resultadoGuardado(borrarPartida(almacen));
+    }
+  };
+  /** Lo que se cuenta de la ronda que se retoma, para el panel. */
+  const oferta = (r: RondaJuego): OfertaReanudar | null => {
+    if (r.partida === null) return null;
+    const { estado } = r.ui;
+    return {
+      ronda: r.partida.ronda,
+      rondas: r.partida.rondas,
+      lado: estado.config.lado,
+      puntos: estado.puntos,
+      meta: estado.config.meta,
+      tiradasRestantes: estado.tiradasRestantes,
+      tiradas: estado.config.tiradas,
+    };
+  };
   /** Si la ronda en curso ya cerró su registro (su fin se está mostrando). */
   let cerrada = false;
   /** Instante en que empezó la repetición en curso, o `null`. */
@@ -217,7 +281,24 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
     ok: true,
     valor: {
       iniciar: () => {
+        const retomada = pendiente === null ? null : retomarPartida(pendiente, entorno.ahoraMs());
+        if (retomada !== null && retomada.ok) {
+          // Se muestra la ronda guardada, tapada por el panel que ofrece seguir con ella o empezar otra.
+          actual = retomada.valor.ronda;
+          seguimiento = retomada.valor.seguimiento;
+          mostrar();
+          const o = oferta(actual);
+          if (o !== null) escena.ofrecerReanudar(o);
+          if (!leidos.ok) avisar(describirError(leidos.error));
+          return;
+        }
+        if (retomada !== null) {
+          // La ronda guardada no se puede crear (no debería pasar con un guardado válido): se descarta.
+          pendiente = null;
+          borrarPartida(almacen);
+        }
         mostrar();
+        if (avisoGuardado !== null) escena.mostrarMensaje(avisoGuardado, false);
         if (!preferencias.ayudaVista()) {
           escena.abrirAyuda();
           preferencias.marcarAyudaVista();
@@ -242,8 +323,32 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
       alAbrirAyuda: () => {
         contar('ayudaAbierta');
       },
-      alConfirmar: (eventos) => {
+      alConfirmar: (eventos, estado) => {
         seguimiento = seguirConfirmacion(seguimiento, eventos);
+        guardarTras(estado);
+      },
+      alRetomar: (eleccion) => {
+        const guardada = pendiente;
+        if (guardada === null) return;
+        pendiente = null;
+        if (eleccion === 'continuar') {
+          // La URL pasa a llevar la semilla de la partida retomada, para que recargar la identifique.
+          entorno.cambiarSemilla(guardada.partida.semilla);
+          return;
+        }
+        // Una partida nueva, como «Nueva partida» al terminar una: con semilla nueva (la de la URL puede ser la de la
+        // guardada) y la URL actualizada.
+        resultadoGuardado(borrarPartida(almacen));
+        const semillaNueva = entorno.semillaAleatoria();
+        const nueva = empezarJuego(modo, semillaNueva);
+        if (!nueva.ok) {
+          escena.mostrarMensaje(TEXTOS.configuracionInvalida(nueva.error.campo, nueva.error.motivo));
+          return;
+        }
+        entorno.cambiarSemilla(semillaNueva);
+        actual = nueva.valor;
+        seguimiento = nuevoSeguimiento(actual);
+        mostrar();
       },
       alDeshacer: () => {
         seguimiento = seguirDeshacer(seguimiento);

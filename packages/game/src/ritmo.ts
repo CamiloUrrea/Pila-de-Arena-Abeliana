@@ -29,3 +29,15 @@ export function siguienteRitmo(actual: number, direccion: 1 | -1): number {
 export function formatearRitmo(ritmo: number): string {
   return `×${formatearPuntos(Math.round(ritmo * 100))}`;
 }
+
+/** Los ritmos del botón de ritmo (pensado para pantallas táctiles, sin `+` ni `-`): pocos pasos, de lento a rápido. */
+export const RITMOS_BOTON: readonly number[] = [0.5, 1, 2, 4];
+
+/**
+ * El ritmo siguiente al tocar el botón: el primero de `RITMOS_BOTON` mayor que `actual` y, desde el último (o más),
+ * vuelta al primero. Un ritmo que no es del botón (por ejemplo ×0,75 con `-`) pasa al siguiente del botón.
+ */
+export function siguienteRitmoBoton(actual: number): number {
+  const siguiente = RITMOS_BOTON.find((r) => r > actual);
+  return siguiente ?? RITMOS_BOTON[0] ?? RITMO_POR_DEFECTO;
+}

@@ -9,8 +9,19 @@ import type { EstadoPartida } from './partida.ts';
  * (otra ronda suelta); y en una partida, `rondaGanada` (se puede seguir), `partidaPerdida` o `partidaGanada`.
  * `ayuda`: el panel «Cómo se juega» está abierto y tapa todo lo demás (la cascada se detiene mientras tanto).
  * `repeticion`: se está viendo otra vez la última cascada (tecla R), solo visual.
+ * `reanudar`: al abrir el juego con una partida guardada, el panel que ofrece continuarla o empezar una nueva tapa
+ * todo lo demás.
  */
-export type FaseFlujo = 'jugando' | 'animando' | 'fin' | 'rondaGanada' | 'partidaPerdida' | 'partidaGanada' | 'ayuda' | 'repeticion';
+export type FaseFlujo =
+  | 'jugando'
+  | 'animando'
+  | 'fin'
+  | 'rondaGanada'
+  | 'partidaPerdida'
+  | 'partidaGanada'
+  | 'ayuda'
+  | 'repeticion'
+  | 'reanudar';
 
 /** Todas las fases, en orden, para recorrerlas. */
 export const FASES_FLUJO: readonly FaseFlujo[] = [
@@ -22,6 +33,7 @@ export const FASES_FLUJO: readonly FaseFlujo[] = [
   'partidaGanada',
   'ayuda',
   'repeticion',
+  'reanudar',
 ];
 
 /** Acciones de entrada de la interfaz, ya traducidas de teclas y clics. */
@@ -41,7 +53,9 @@ export type AccionFlujo =
   | 'abrirAyuda'
   | 'cerrarAyuda'
   | 'repetir'
-  | 'cancelarRepeticion';
+  | 'cancelarRepeticion'
+  | 'retomar'
+  | 'descartarGuardado';
 
 /**
  * `animando` si hay una cascada en curso; si no, `jugando` mientras la ronda está en `colocando`. Con la ronda
@@ -54,6 +68,7 @@ export function faseDeFlujo({
   partida = null,
   ayuda = false,
   repeticion = false,
+  reanudar = false,
 }: {
   readonly animando: boolean;
   readonly estado: Estado;
@@ -62,7 +77,10 @@ export function faseDeFlujo({
   readonly ayuda?: boolean;
   /** Si se está repitiendo la última cascada: entonces la fase es `repeticion` (salvo con la ayuda abierta). */
   readonly repeticion?: boolean;
+  /** Si se ofrece retomar una partida guardada: entonces la fase es `reanudar`, pase lo que pase debajo. */
+  readonly reanudar?: boolean;
 }): FaseFlujo {
+  if (reanudar) return 'reanudar';
   if (ayuda) return 'ayuda';
   if (repeticion) return 'repeticion';
   if (animando) return 'animando';
@@ -95,6 +113,7 @@ const PERMITIDAS: Readonly<Record<FaseFlujo, ReadonlySet<AccionFlujo>>> = {
   partidaGanada: new Set<AccionFlujo>(['nuevaPartida', 'ritmo', 'copiar', 'abrirAyuda', 'repetir']),
   ayuda: new Set<AccionFlujo>(['cerrarAyuda']),
   repeticion: new Set<AccionFlujo>(['acelerar', 'cancelarRepeticion', 'ritmo']),
+  reanudar: new Set<AccionFlujo>(['retomar', 'descartarGuardado']),
 };
 
 /** Si la acción se acepta en la fase. Cualquier combinación que no esté en la tabla se rechaza. */
@@ -119,6 +138,7 @@ export function accionContinuar(fase: FaseFlujo): AccionFlujo | null {
     case 'animando':
     case 'ayuda':
     case 'repeticion':
+    case 'reanudar':
       return null;
   }
 }
@@ -136,6 +156,7 @@ export function esFinDeRonda(fase: FaseFlujo): boolean {
  * abierta; Escape la cierra o cancela la repetición. En las demás fases, Escape no hace nada (`null`).
  */
 export function interpretarAyuda(fase: FaseFlujo, tecla: 'ayuda' | 'escape'): AccionFlujo | null {
+  if (fase === 'reanudar') return null;
   if (fase === 'ayuda') return 'cerrarAyuda';
   if (fase === 'repeticion') return tecla === 'escape' ? 'cancelarRepeticion' : null;
   return tecla === 'ayuda' ? 'abrirAyuda' : null;
@@ -143,6 +164,7 @@ export function interpretarAyuda(fase: FaseFlujo, tecla: 'ayuda' | 'escape'): Ac
 
 /** Qué significa Intro en cada fase: confirmar, saltar la animación, continuar (`accionContinuar`) o cerrar la ayuda. */
 export function interpretarAceptar(fase: FaseFlujo): AccionFlujo {
+  if (fase === 'reanudar') return 'retomar';
   if (fase === 'ayuda') return 'cerrarAyuda';
   if (fase === 'repeticion') return 'cancelarRepeticion';
   if (fase === 'jugando') return 'confirmar';

@@ -6,6 +6,7 @@ import type { ErrorAlmacen } from './almacenamiento.ts';
 import { valorGranoFuera } from './cascada.ts';
 import type { ErrorCascada } from './cascada.ts';
 import type { ErrorExportacion } from './exportacion.ts';
+import type { ErrorGuardado } from './guardado.ts';
 import type { ErrorParametro } from './parametros.ts';
 import { configSiguiente } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
@@ -13,15 +14,27 @@ import type { ResumenSesion } from './sesion.ts';
 import type { ErrorControlador } from './controlador.ts';
 import type { Indicadores } from './indicadores.ts';
 
+/**
+ * Cómo juega la persona, para las pistas de controles: con teclado y ratón, o tocando la pantalla (sin `Espacio`, `R`
+ * ni `Intro`). La escena lo deduce del último puntero usado.
+ */
+export type Entrada = 'teclado' | 'tactil';
+
 export const TEXTOS = {
   deshacer: 'Deshacer',
   confirmar: 'Confirmar',
   manoCompleta: 'Mano completa: confirma la tirada',
   resolviendo: 'Resolviendo…',
   /** Línea de información durante la cascada, con la pista de controles: «Resolviendo… · Mantén Espacio: ×4 · …». */
-  resolviendoConPista: (factor: string): string => `Resolviendo… · Mantén Espacio: ${factor} · Intro o clic: saltar`,
+  resolviendoConPista: (factor: string, entrada: Entrada = 'teclado'): string =>
+    entrada === 'tactil'
+      ? `Resolviendo… · Mantén pulsado: ${factor} · Toca: saltar`
+      : `Resolviendo… · Mantén Espacio: ${factor} · Intro o clic: saltar`,
   otraRonda: 'Otra ronda (Enter)',
   nuevaPartida: 'Nueva partida (Enter)',
+  /** Los botones del fin en una pantalla táctil, sin la tecla. */
+  otraRondaTactil: 'Otra ronda',
+  nuevaPartidaTactil: 'Nueva partida',
   /** «Siguiente ronda (5×5)». */
   siguienteRonda: (lado: number): string => `Siguiente ronda (${describirLado(lado)})`,
   /** Banda superior en una partida: «Ana · Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8». */
@@ -48,6 +61,9 @@ export const TEXTOS = {
   botonAyuda: '?',
   /** En la banda superior, mientras se ve otra vez la última cascada. */
   repeticion: 'Repetición · Intro, Escape o clic: salir',
+  repeticionTactil: 'Repetición · Toca para salir',
+  /** El botón que vuelve a ver la última cascada. */
+  botonRepetir: 'Repetir',
   /** Aviso de la tecla R en la línea de información, cuando está libre. */
   pistaRepetir: 'R: ver otra vez la última cascada',
   registroCopiado: (rondas: number): string => `Registro copiado: ${rondas} ${rondas === 1 ? 'ronda' : 'rondas'}`,
@@ -57,7 +73,8 @@ export const TEXTOS = {
   puntosDeTirada: (puntos: string): string => ` · +${puntos}`,
   ritmo: (ritmo: string): string => `ritmo ${ritmo}`,
   /** El ritmo mientras se mantiene Espacio: «ritmo ×1 · Espacio ×4». */
-  ritmoAcelerado: (ritmo: string, factor: string): string => `ritmo ${ritmo} · Espacio ${factor}`,
+  ritmoAcelerado: (ritmo: string, factor: string, entrada: Entrada = 'teclado'): string =>
+    entrada === 'tactil' ? `ritmo ${ritmo} · ${factor}` : `ritmo ${ritmo} · Espacio ${factor}`,
   errorInicio: 'No se puede empezar la ronda',
   configuracionInvalida: (campo: string, motivo: string): string => `Configuración inválida: ${campo}: ${motivo}.`,
 } as const;
@@ -171,7 +188,7 @@ const MOTIVOS: Readonly<Record<MotivoIlegal, string>> = {
  * de error nuevo, el `switch` deja de compilar hasta que tenga su mensaje.
  */
 export function describirError(
-  error: ErrorControlador | ErrorCascada | ErrorAlmacen | ErrorExportacion | ErrorParametro,
+  error: ErrorControlador | ErrorCascada | ErrorAlmacen | ErrorExportacion | ErrorParametro | ErrorGuardado,
 ): string {
   switch (error.tipo) {
     case 'SinGranoSeleccionado':
@@ -202,6 +219,10 @@ export function describirError(
       return `El navegador no dejó copiar al portapapeles (${error.detalle}).`;
     case 'ParametroInvalido':
       return error.mensaje;
+    case 'GuardadoNoDisponible':
+      return 'No se puede guardar la partida en este navegador: si cierras el juego, no se podrá retomar.';
+    case 'GuardadoInvalido':
+      return `La partida guardada no se puede retomar (${error.motivo}): empieza una nueva.`;
     default: {
       const desconocido: never = error;
       return `Error desconocido: ${JSON.stringify(desconocido)}`;
@@ -235,6 +256,40 @@ export function describirContadorRonda(n: number): string {
   return `Ronda ${n}`;
 }
 
+/** Lo que se cuenta de una partida guardada al ofrecer retomarla. */
+export type OfertaReanudar = {
+  readonly ronda: number;
+  readonly rondas: number;
+  readonly lado: number;
+  /** Puntos y meta de la ronda que se retoma, en centésimas. */
+  readonly puntos: number;
+  readonly meta: number;
+  readonly tiradasRestantes: number;
+  readonly tiradas: number;
+};
+
+/** Textos del panel que ofrece retomar una partida guardada. */
+export type TextosReanudar = {
+  readonly titulo: string;
+  /** Dos líneas: la ronda y cómo va. */
+  readonly lineas: readonly [string, string];
+  readonly continuar: string;
+  readonly nueva: string;
+};
+
+/** El panel de una partida guardada: «Ronda 3 de 8 · 5×5» y «12 / 42,5 puntos · quedan 3 de 5 tiradas». */
+export function describirReanudar(o: OfertaReanudar): TextosReanudar {
+  return {
+    titulo: 'Partida guardada',
+    lineas: [
+      `Ronda ${o.ronda} de ${o.rondas} · ${o.lado}×${o.lado}`,
+      `${formatearPuntos(o.puntos)} / ${formatearPuntos(o.meta)} puntos · quedan ${o.tiradasRestantes} de ${o.tiradas} tiradas`,
+    ],
+    continuar: 'Continuar',
+    nueva: 'Nueva partida',
+  };
+}
+
 /** Textos del fin de ronda o de partida. */
 export type TextosFinDeRonda = {
   /** «RONDA GANADA», «RONDA PERDIDA», «RONDA 3 GANADA», «PARTIDA PERDIDA» o «PARTIDA GANADA». */
@@ -260,7 +315,8 @@ export type ContextoFin =
  * la última, su resultado, la ronda siguiente (lado y meta) y «Siguiente ronda (N×N)»; al terminar la partida, ganada
  * o perdida, su resumen y «Nueva partida». `null` si la ronda sigue en juego.
  */
-export function describirFinDeRonda(estado: Estado, contexto: ContextoFin): TextosFinDeRonda | null {
+export function describirFinDeRonda(estado: Estado, contexto: ContextoFin, entrada: Entrada = 'teclado'): TextosFinDeRonda | null {
+  const tactil = entrada === 'tactil';
   if (estado.fase === 'colocando') return null;
   const { meta, tiradas } = estado.config;
   const ganada = estado.fase === 'ganada';
@@ -271,7 +327,7 @@ export function describirFinDeRonda(estado: Estado, contexto: ContextoFin): Text
       titulo: ganada ? 'RONDA GANADA' : 'RONDA PERDIDA',
       exito: ganada,
       lineas: [puntos, usadas, contexto.sesion, ''],
-      boton: TEXTOS.otraRonda,
+      boton: tactil ? TEXTOS.otraRondaTactil : TEXTOS.otraRonda,
     };
   }
   const { partida, resumen, sesion } = contexto;
@@ -298,7 +354,7 @@ export function describirFinDeRonda(estado: Estado, contexto: ContextoFin): Text
       `Puntos acumulados: ${formatearPuntos(resumen.puntosAcumulados)} · mayor avalancha: ${describirDerrumbes(resumen.avalanchaMax)}`,
       sesion,
     ],
-    boton: TEXTOS.nuevaPartida,
+    boton: tactil ? TEXTOS.nuevaPartidaTactil : TEXTOS.nuevaPartida,
   };
 }
 
@@ -351,7 +407,8 @@ export type TextosAyuda = {
  * los granos que salen en cada oleada, meta y tiradas) sale de `config` y de la fórmula del núcleo
  * (`valorGranoFuera`), nunca escrito a mano. Cada frase sigue la especificación del núcleo (ver docs/cliente.md).
  */
-export function describirAyuda(config: Config): TextosAyuda {
+export function describirAyuda(config: Config, entrada: Entrada = 'teclado'): TextosAyuda {
+  const tactil = entrada === 'tactil';
   const { tamanoMano, umbral, multiplicadorPorOleada: m, meta, tiradas } = config;
   const multiplicadores = [1, 2, 3].map((k) => describirMultiplicador(k, m)).join(', ');
   return {
@@ -362,9 +419,11 @@ export function describirAyuda(config: Config): TextosAyuda {
       `Los granos que caen fuera de la rejilla suman puntos: ${formatearPuntos(valorGranoFuera(1, m))} cada uno en la primera oleada.`,
       `Si una vecina llega a ${umbral}, explota en la oleada siguiente: ¡cadena! Cada oleada vale más: ${multiplicadores}…`,
       `Ganas la ronda si al terminar una tirada llevas ${formatearPuntos(meta)} puntos o más. Tienes ${tiradas} ${tiradas === 1 ? 'tirada' : 'tiradas'}.`,
-      'Pulsa R para ver otra vez la última cascada, más despacio.',
+      tactil
+        ? 'Toca «Repetir» para ver otra vez la última cascada, más despacio.'
+        : 'Pulsa R para ver otra vez la última cascada, más despacio.',
     ],
-    cierre: 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
+    cierre: tactil ? 'Toca para cerrar · «?»: volver a abrir' : 'Intro, Escape o clic: cerrar · H o ?: volver a abrir',
   };
 }
 
@@ -403,8 +462,11 @@ export function lineaInformacion(e: {
   readonly narrada: boolean;
   readonly repetible: boolean;
   readonly factorAcelerar: string;
+  /** Con una pantalla táctil, las pistas son de toques y no se menciona R: para eso está el botón «Repetir». */
+  readonly entrada?: Entrada;
 }): string {
-  if (e.animando) return e.narrada ? '' : TEXTOS.resolviendoConPista(e.factorAcelerar);
+  const entrada = e.entrada ?? 'teclado';
+  if (e.animando) return e.narrada ? '' : TEXTOS.resolviendoConPista(e.factorAcelerar, entrada);
   if (e.mensaje !== null) return e.mensaje;
-  return e.repetible ? `${e.descripcion} · ${TEXTOS.pistaRepetir}` : e.descripcion;
+  return e.repetible && entrada === 'teclado' ? `${e.descripcion} · ${TEXTOS.pistaRepetir}` : e.descripcion;
 }

@@ -12,6 +12,9 @@ function almacenFalso(inicial: Record<string, string> = {}): Almacen & { datos: 
     setItem: (k, v) => {
       datos[k] = v;
     },
+    removeItem: (k) => {
+      Reflect.deleteProperty(datos, k);
+    },
   };
 }
 
@@ -20,6 +23,9 @@ const roto: Almacen = {
     throw new Error('SecurityError');
   },
   setItem: () => {
+    throw new Error('QuotaExceededError');
+  },
+  removeItem: () => {
     throw new Error('QuotaExceededError');
   },
 };

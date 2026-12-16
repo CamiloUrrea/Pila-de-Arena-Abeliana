@@ -1,7 +1,7 @@
 // Punto de entrada del cliente: pegamento delgado. Lee la URL, crea el controlador del juego (`juego.ts`, que decide
 // qué pasa al terminar cada ronda y al continuar, y lleva el registro local) y lo conecta con la escena de PixiJS
-// (`render.ts`), el almacenamiento del navegador, el portapapeles, la URL y el reloj. La partida vive en memoria:
-// recargar la página empieza una nueva.
+// (`render.ts`), el almacenamiento del navegador, el portapapeles, la URL y el reloj. La partida se guarda tras cada
+// tirada (`guardado.ts`): al volver a abrir el juego se ofrece continuarla.
 import type { Almacen } from './almacenamiento.ts';
 import { copiarAlPortapapeles } from './exportacion.ts';
 import { crearJuego } from './juego.ts';
@@ -45,8 +45,8 @@ function mostrarError(titulo: string, lineas: readonly string[]): void {
 const almacenNavegador: Almacen = {
   getItem: (clave) => window.localStorage.getItem(clave),
   setItem: (clave, valor) => window.localStorage.setItem(clave, valor),
+  removeItem: (clave) => window.localStorage.removeItem(clave),
 };
-
 
 async function arrancar(): Promise<void> {
   const parametros = leerParametros(window.location.search, semillaAleatoria);
@@ -66,6 +66,7 @@ async function arrancar(): Promise<void> {
     fijarSesion: (info) => conectada.escena?.fijarSesion(info),
     mostrarMensaje: (texto, error) => conectada.escena?.mostrarMensaje(texto, error),
     abrirAyuda: () => conectada.escena?.abrirAyuda(),
+    ofrecerReanudar: (oferta) => conectada.escena?.ofrecerReanudar(oferta),
   };
   const juego = crearJuego({
     parametros: parametros.valor,
@@ -94,7 +95,10 @@ async function arrancar(): Promise<void> {
     ritmo,
     // El temblor se apaga con ?temblor=0 o si el sistema pide reducir el movimiento.
     temblor: temblorActivo(temblor, window.matchMedia('(prefers-reduced-motion: reduce)').matches),
+    // Con una pantalla táctil como puntero principal, se empieza con las pistas de toques.
+    tactil: window.matchMedia('(pointer: coarse)').matches,
     alConfirmar: j.alConfirmar,
+    alRetomar: j.alRetomar,
     alDeshacer: j.alDeshacer,
     alFinDeRonda: j.alFinDeRonda,
     alContinuar: j.alContinuar,

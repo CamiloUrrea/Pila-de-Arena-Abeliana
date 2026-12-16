@@ -63,6 +63,8 @@ describe('permitida', () => {
     'cerrarAyuda',
     'repetir',
     'cancelarRepeticion',
+    'retomar',
+    'descartarGuardado',
   ];
 
   const ninguna: Record<AccionFlujo, boolean> = {
@@ -82,6 +84,8 @@ describe('permitida', () => {
     cerrarAyuda: false,
     repetir: false,
     cancelarRepeticion: false,
+    retomar: false,
+    descartarGuardado: false,
   };
 
   /** Ninguna acción: la base de las fases que bloquean casi todo (ayuda y repetición). */
@@ -101,6 +105,7 @@ describe('permitida', () => {
     partidaGanada: { ...ninguna, nuevaPartida: true, repetir: true },
     ayuda: { ...nada, cerrarAyuda: true },
     repeticion: { ...nada, acelerar: true, cancelarRepeticion: true, ritmo: true },
+    reanudar: { ...nada, retomar: true, descartarGuardado: true },
   };
 
   it('la tabla cubre todas las fases', () => {
@@ -122,8 +127,8 @@ describe('permitida', () => {
     }
   });
 
-  it('el ritmo, copiar el registro y abrir la ayuda se aceptan en todas las fases salvo con la ayuda abierta o repitiendo', () => {
-    const fuera = FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion');
+  it('el ritmo, copiar el registro y abrir la ayuda se aceptan en todas las fases salvo con la ayuda abierta, repitiendo o con el panel de la partida guardada', () => {
+    const fuera = FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion' && f !== 'reanudar');
     expect(fuera.every((f) => permitida(f, 'ritmo'))).toBe(true);
     expect(fuera.every((f) => permitida(f, 'copiar'))).toBe(true);
     expect(fuera.every((f) => permitida(f, 'abrirAyuda'))).toBe(true);
@@ -196,7 +201,7 @@ describe('panel de ayuda', () => {
     expect(interpretarEspacio('ayuda', true)).toBeNull();
     expect(interpretarAyuda('ayuda', 'ayuda')).toBe('cerrarAyuda');
     expect(interpretarAyuda('ayuda', 'escape')).toBe('cerrarAyuda');
-    for (const fase of FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion')) {
+    for (const fase of FASES_FLUJO.filter((f) => f !== 'ayuda' && f !== 'repeticion' && f !== 'reanudar')) {
       expect(interpretarAyuda(fase, 'ayuda')).toBe('abrirAyuda');
       expect(interpretarAyuda(fase, 'escape')).toBeNull();
     }
