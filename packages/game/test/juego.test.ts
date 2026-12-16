@@ -8,11 +8,12 @@ import { accionContinuar, esFinDeRonda, faseDeFlujo } from '../src/flujo.ts';
 import type { FaseFlujo } from '../src/flujo.ts';
 import { continuacionValida, crearJuego } from '../src/juego.ts';
 import { semillaDiaria } from '../src/diario.ts';
+import { MONEDAS, leerProgreso } from '../src/progreso.ts';
 import { TEXTOS } from '../src/textos.ts';
 import type { Continuacion, InfoSesion, Juego, Ronda } from '../src/juego.ts';
 import { GUIA } from '../src/parametros.ts';
 import type { Modo } from '../src/parametros.ts';
-import { CLAVE_AYUDA_VISTA, CLAVE_CASCADAS_VISTAS } from '../src/preferencias.ts';
+import { CLAVE_CASCADAS_VISTAS } from '../src/preferencias.ts';
 import { semillaDeRonda } from '../src/partida.ts';
 import type { RegistroRonda } from '../src/registro.ts';
 
@@ -198,7 +199,7 @@ describe('desafío diario', () => {
     b.terminar('ganada');
     b.continuar();
     b.terminar('perdida');
-    expect(b.sesiones.at(-1)?.linea).toBe(TEXTOS.lineaDiario(1, 5));
+    expect(b.sesiones.at(-1)?.linea).toContain(TEXTOS.lineaDiario(1, 5));
     // Revivir sigue en el desafío diario, sin perder la fecha.
     b.juego.alContinuar('revivir');
     expect(b.ultima().partida).toMatchObject({ ronda: 2, diario: '2026-12-16', revivida: true });
@@ -287,7 +288,8 @@ describe('registro de las rondas', () => {
     const b = banco(PARTIDA, 1, almacen);
     b.terminar('ganada');
     b.continuar();
-    expect(b.mensajes).toHaveLength(1);
+    // Además del aviso del premio de la racha del día, uno solo del registro.
+    expect(b.mensajes.filter((m) => !String(m).includes('monedas'))).toHaveLength(1);
     expect(almacen.datos[CLAVE_REGISTRO]).toBe('no es json');
     expect(b.juego.registros()).toHaveLength(1);
   });
@@ -339,20 +341,40 @@ const almacenRoto: Almacen = {
   },
 };
 
-describe('ayuda en la primera visita', () => {
-  it('se abre la primera vez que se abre el juego y queda anotada: la siguiente visita no la abre', () => {
+describe('primer minuto: pistas en contexto en lugar de la ayuda', () => {
+  it('la ayuda no se abre sola; las primeras tiradas de la partida llevan una pista por cascada vista', () => {
     const almacen = almacenFalso();
-    expect(banco(PARTIDA, 1, almacen).ayudas()).toBe(1);
-    expect(almacen.datos[CLAVE_AYUDA_VISTA]).toBe('1');
-    expect(banco(PARTIDA, 2, almacen).ayudas()).toBe(0);
+    const b = banco(PARTIDA, 1, almacen);
+    expect(b.ayudas()).toBe(0);
+    const umbral = b.ultima().ui.estado.config.umbral;
+    expect(b.juego.pistaInicio('tactil')).toBe(TEXTOS.pistasInicio[0](umbral, true));
+    expect(b.juego.pistaInicio('teclado')).toContain('Coloca');
+    b.juego.alTerminarCascada(true);
+    expect(b.juego.pistaInicio('tactil')).toBe(TEXTOS.pistasInicio[1]());
+    b.juego.alTerminarCascada(true);
+    b.juego.alTerminarCascada(true);
+    expect(b.juego.pistaInicio('tactil')).toBeNull();
+    // Se recuerda entre visitas.
+    expect(banco(PARTIDA, 2, almacen).juego.pistaInicio('tactil')).toBeNull();
   });
 
-  it('con el almacén roto se abre una vez por sesión, sin lanzar', () => {
-    const b = banco(PARTIDA, 1, almacenRoto);
-    expect(b.ayudas()).toBe(1);
+  it('sin pistas en práctica', () => {
+    expect(banco({ tipo: 'practica', lado: 4 }, 1).juego.pistaInicio('tactil')).toBeNull();
+  });
+});
+
+describe('monedas y racha', () => {
+  it('al abrir el juego se cobra el premio del día una vez y se avisa; las rondas dan monedas', () => {
+    const almacen = almacenFalso();
+    const b = banco(PARTIDA, 1, almacen);
+    expect(b.mensajes.some((m) => String(m).includes('+10 monedas'))).toBe(true);
+    expect(leerProgreso(almacen)).toEqual({ monedas: 10, ultimoDia: '2026-12-16', racha: 1 });
     b.terminar('ganada');
-    b.continuar();
-    expect(b.ayudas()).toBe(1);
+    expect(leerProgreso(almacen).monedas).toBeGreaterThanOrEqual(10 + MONEDAS.porRonda);
+    expect(b.sesiones.at(-1)?.linea).toContain('racha 1 día');
+    // Otra visita el mismo día no vuelve a cobrar.
+    const otra = banco(PARTIDA, 2, almacen);
+    expect(otra.mensajes.some((m) => String(m).includes('monedas'))).toBe(false);
   });
 });
 

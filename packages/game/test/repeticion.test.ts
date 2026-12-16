@@ -247,15 +247,14 @@ describe('la repetición en el registro', () => {
     expect(j.juego.registros().at(-1)?.repeticiones).toBe(0);
   });
 
-  it('las aperturas de la ayuda cuentan por ronda, incluida la automática de la primera visita y las del fin', () => {
+  it('las aperturas de la ayuda cuentan por ronda, también las del fin (la primera visita ya no la abre sola)', () => {
     const j = juegoDePrueba();
-    // La primera visita abre la ayuda sola: cuenta 1.
-    expect(j.llamadas).toContain('abrirAyuda');
+    expect(j.llamadas).not.toContain('abrirAyuda');
     j.juego.alAbrirAyuda();
     j.terminar('ganada');
-    expect(j.juego.registros().at(-1)?.ayudaAbierta).toBe(2);
+    expect(j.juego.registros().at(-1)?.ayudaAbierta).toBe(1);
     j.juego.alAbrirAyuda();
-    expect(j.juego.registros().at(-1)?.ayudaAbierta).toBe(3);
+    expect(j.juego.registros().at(-1)?.ayudaAbierta).toBe(2);
     j.juego.alContinuar('siguienteRonda');
     j.terminar('perdida');
     expect(j.juego.registros().at(-1)?.ayudaAbierta).toBe(0);

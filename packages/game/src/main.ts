@@ -138,6 +138,7 @@ async function arrancar(): Promise<void> {
     alContinuar: j.alContinuar,
     alCopiar: () => void j.alCopiar(),
     guiaActiva: j.guiaActiva,
+    pistaInicio: j.pistaInicio,
     alTerminarCascada: j.alTerminarCascada,
     alRepetir: j.alRepetir,
     alFinRepeticion: j.alFinRepeticion,

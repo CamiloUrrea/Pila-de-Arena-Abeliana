@@ -14,6 +14,8 @@ import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
 import { anotarDiario, leerMejorDiario, semillaDiaria } from './diario.ts';
 import type { MejorDiario } from './diario.ts';
+import { cobrarDia, guardarProgreso, leerProgreso, monedasDeRonda, premioRacha } from './progreso.ts';
+import type { Progreso } from './progreso.ts';
 import { crearPartida, partidaTerminada, puedeRevivir, resumenPartida, revivir, siguienteRonda, terminarRonda } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import {
@@ -98,12 +100,15 @@ export type OpcionesJuego = {
 /** Los avisos que la escena da al controlador, más el arranque. */
 export type Juego = {
   /**
-   * Muestra la primera ronda y la sesión, abre la ayuda si la persona no la ha visto nunca (y lo anota), y avisa una
-   * vez si el registro guardado no se pudo leer.
+   * Muestra la primera ronda y la sesión, cobra el premio de la racha si es el primer día que se abre hoy (y lo
+   * avisa), y avisa una vez si el registro guardado no se pudo leer. La ayuda ya no se abre sola: la sustituyen las
+   * pistas en contexto (`pistaInicio`).
    */
   readonly iniciar: () => void;
   /** Si la próxima cascada va guiada (`?guia=` o las primeras `GUIA.cascadas` cascadas vistas). */
   readonly guiaActiva: () => boolean;
+  /** La pista en contexto para la línea de información mientras se coloca (las primeras tiradas), o `null`. */
+  readonly pistaInicio: (entrada: 'teclado' | 'tactil') => string | null;
   /**
    * Una cascada terminó (entera o saltada). Solo cuentan las que tuvieron alguna oleada: las que solo suman los granos
    * colocados no enseñan ninguna explosión.
@@ -261,6 +266,19 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
     persistir();
   };
 
+  /** Monedas y racha de la persona; las monedas ganadas en la última ronda terminada, para su fin. */
+  let progreso: Progreso = leerProgreso(almacen);
+  let ganadasRonda = 0;
+  /** Cobra el premio de la racha si aún no se cobró hoy, y lo avisa. */
+  const cobrarHoy = (): void => {
+    const cobro = cobrarDia(progreso, entorno.fechaLocal());
+    if (cobro.premio === null) return;
+    progreso = cobro.progreso;
+    guardarProgreso(almacen, progreso);
+    escena.mostrarMensaje(TEXTOS.premioRacha(progreso.racha, cobro.premio, premioRacha(progreso.racha + 1)), false);
+    escena.fijarSesion(infoSesion());
+  };
+
   /** Mejor resultado del desafío diario en curso, tras su última ronda terminada. */
   let mejorDiario: MejorDiario | null = null;
 
@@ -287,8 +305,9 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         mejorRonda: resumen.mejorRonda,
         diario: partida.diario !== undefined,
       }),
-      linea:
-        partida.diario === undefined ? describirSesionPartidas(resumen, partida.rondas) : TEXTOS.lineaDiario(diario?.rondasSuperadas ?? 0, partida.rondas),
+      linea: `${
+        partida.diario === undefined ? describirSesionPartidas(resumen, partida.rondas) : TEXTOS.lineaDiario(diario?.rondasSuperadas ?? 0, partida.rondas)
+      } · ${TEXTOS.lineaMonedas(ganadasRonda, progreso.monedas, progreso.racha)}`,
       resumen: resumenPartida(deLaSesion.filter((r) => r.partida === numeroPartida)),
     };
   };
@@ -309,6 +328,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
           seguimiento = retomada.valor.seguimiento;
           mostrar();
           const o = oferta(actual);
+          cobrarHoy();
           if (o !== null) escena.ofrecerReanudar(o);
           if (!leidos.ok) avisar(describirError(leidos.error));
           return;
@@ -320,12 +340,15 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         }
         mostrar();
         if (avisoGuardado !== null) escena.mostrarMensaje(avisoGuardado, false);
-        if (!preferencias.ayudaVista()) {
-          escena.abrirAyuda();
-          preferencias.marcarAyudaVista();
-          contar('ayudaAbierta');
-        }
+        cobrarHoy();
         if (!leidos.ok) avisar(describirError(leidos.error));
+      },
+      pistaInicio: (entrada) => {
+        // En lugar de abrir la ayuda la primera vez, las primeras tiradas de una partida llevan una pista en contexto.
+        const n = preferencias.cascadasVistas();
+        const pista = TEXTOS.pistasInicio[n];
+        if (parametros.guia === false || actual.partida === null || actual.ui.estado.config.horda === undefined || pista === undefined) return null;
+        return pista(actual.ui.estado.config.umbral, entrada === 'tactil');
       },
       guiaActiva: () => guiaActiva(parametros.guia, preferencias.cascadasVistas()),
       alTerminarCascada: (conOleadas) => {
@@ -392,6 +415,9 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         if (partida !== null) {
           const tras = terminarRonda(partida, registro.resultado);
           actual = { ...actual, partida: tras };
+          ganadasRonda = monedasDeRonda(estado.avalancha?.derrotados ?? 0, registro.resultado === 'ganada', tras.fase === 'ganada');
+          progreso = { ...progreso, monedas: progreso.monedas + ganadasRonda };
+          guardarProgreso(almacen, progreso);
           // En el desafío diario, cada ronda ganada o la partida perdida actualizan el mejor resultado del día.
           if (tras.diario !== undefined) {
             const superadas = tras.fase === 'perdida' ? tras.ronda - 1 : tras.ronda;
@@ -441,6 +467,7 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         if (continuacion === 'nuevaPartida' || continuacion === 'desafioDiario') numeroPartida++;
         if (semillaNueva !== null) entorno.cambiarSemilla(semillaNueva);
         actual = siguiente.valor;
+        ganadasRonda = 0;
         numero++;
         cerrada = false;
         seguimiento = nuevoSeguimiento(actual);

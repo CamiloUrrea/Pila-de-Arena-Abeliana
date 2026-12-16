@@ -42,6 +42,19 @@ export const TEXTOS = {
   /** Las opciones del fin de una partida perdida que aún puede revivir. */
   revivir: { nombre: 'Revivir', descripcion: (ronda: number) => `Vuelve a jugar la ronda ${ronda} desde el principio (una vez por partida)` },
   nuevaPartidaOpcion: { nombre: 'Nueva partida', descripcion: 'Empieza otra vez desde la ronda 1' },
+  /** Pistas en contexto de las primeras tiradas, en lugar de abrir la ayuda: una por cascada vista. */
+  pistasInicio: [
+    (umbral: number, tactil: boolean): string =>
+      `${tactil ? 'Arrastra' : 'Coloca'} fichas en el tablero: una casilla con ${umbral} granos se derrumba`,
+    (): string => 'Un derrumbe en la casilla de un bicho le quita vida: rodéalos de granos',
+    (): string => 'Si un bicho llega abajo pierdes un corazón; al entrar en una casilla la aplana',
+  ] as const,
+  /** Aviso al cobrar el premio de la racha del día. */
+  premioRacha: (racha: number, premio: number, manana: number): string =>
+    `${racha === 1 ? 'Primer día de racha' : `¡Racha de ${racha} días!`} +${premio} monedas · mañana +${manana}`,
+  /** Lo que se suma a la línea del fin: monedas ganadas en la ronda, total y racha. */
+  lineaMonedas: (ganadas: number, total: number, racha: number): string =>
+    `${ganadas > 0 ? `+${ganadas} monedas · ` : ''}${total} monedas · racha ${racha} ${racha === 1 ? 'día' : 'días'}`,
   desafioDiario: { nombre: 'Desafío diario', descripcion: 'La misma partida para todos durante el día de hoy' },
   /** Línea del fin en el desafío diario, con el mejor resultado del día. */
   lineaDiario: (superadas: number, rondas: number): string =>

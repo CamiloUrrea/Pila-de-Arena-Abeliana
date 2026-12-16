@@ -142,6 +142,8 @@ export type OpcionesEscena = {
   readonly alCopiar?: () => void;
   /** Si la cascada que va a empezar va guiada (más lenta y narrada); sin esta opción, nunca. */
   readonly guiaActiva?: () => boolean;
+  /** La pista en contexto de las primeras tiradas para la línea de información mientras se coloca, o `null`. */
+  readonly pistaInicio?: (entrada: Entrada) => string | null;
   /** Se llama al terminar cada cascada, entera o saltada, diciendo si tuvo alguna oleada (las repeticiones, no). */
   readonly alTerminarCascada?: (conOleadas: boolean) => void;
   /** Se llama al empezar a ver otra vez la última cascada (tecla R) y al terminar o cancelar esa repetición. */
@@ -412,9 +414,10 @@ export async function crearEscena(contenedor: HTMLElement, opciones: OpcionesEsc
     // Las celdas a un grano de caer, solo mientras se coloca: su contorno pulsa con el ticker.
     if (jugando) capaCargadas.addChild(dibujarCargadas(tablero, describirCeldas(estado.celdas, estado.config.umbral)));
     const seleccionado = ui.seleccionado === null ? undefined : estado.mano[ui.seleccionado];
+    const pista = jugando ? (opciones.pistaInicio?.(entrada) ?? null) : null;
     const linea = lineaInformacion({
       mensaje,
-      descripcion: seleccionado === undefined ? TEXTOS.manoCompleta : describirGrano(seleccionado.tipo),
+      descripcion: pista ?? (seleccionado === undefined ? TEXTOS.manoCompleta : describirGrano(seleccionado.tipo)),
       animando: false,
       narrada: false,
       repetible,
