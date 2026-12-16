@@ -14,3 +14,6 @@ export { configOrdenada, registrarTiradas, semillaDeRonda, simularLote, simularR
 export type { OpcionesRonda, ParametrosLote, RegistroRonda, RegistroTirada, ResumenLote } from './simulacion.ts';
 export { jugarRonda, resumir } from './ejemplo-ronda.ts';
 export type { RondaJugada } from './ejemplo-ronda.ts';
+export { BOT_CAZADOR } from './bots/cazador.ts';
+export { BOTS_AVALANCHA, simularAvalancha, tablaAvalancha } from './avalancha.ts';
+export type { ResumenAvalancha } from './avalancha.ts';

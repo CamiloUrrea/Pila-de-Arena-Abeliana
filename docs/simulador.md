@@ -343,3 +343,40 @@ pnpm --filter @pila/sim curva-poderes -- --rondas 3000 --semilla 1
 ```
 
 Opciones: `--lados` (por defecto `3,4,5,6,6`), `--objetivos` (`0.6,0.7,0.6,0.5,0.4`; el de la ronda 1 no se usa, porque conserva la meta de `CONFIG_INICIAL`), `--criterio` (`media` o `fuerte`) y `--bots` (los que deciden la meta; por defecto `avaro,borde,cargador`).
+
+
+## Curva de Avalancha (2026-12)
+
+El modo Avalancha (ver la especificación del núcleo) se gana acabando con la horda. `pnpm --filter @pila/sim
+avalancha [partidas]` juega la curva `CURVA_AVALANCHA` con el bot **cazador** (codicioso: coloca cada grano donde la
+tirada, resuelta con las reglas reales, más daña a los enemigos, sobre todo a los cercanos al fondo) y con bots que no
+apuntan, como referencia. Objetivo de diseño: el cazador gana casi siempre las primeras rondas y alrededor de la mitad
+de la última; los que no apuntan pierden. Hordas como texto (`leerHorda`): `e` escarabajo, `c` caparazón, `a`
+avispa, `.` nadie, `|` separa tiradas.
+
+Prototipo previo (100 partidas, lado 5, mano 5): sin aplanado, apilar en el centro ganaba el 88 %; con aplanado, el 0 %.
+
+Resultado con 200 partidas por ronda:
+
+| Ronda | Bot | Gana | Derrota enemigos | Vidas al ganar |
+|---|---|---|---|---|
+| 1 | cazador | 100 % | 100 % | 3.0 |
+| 1 | cargador | 12 % | 15 % | 1.1 |
+| 1 | avaro | 0 % | 1 % | 0.0 |
+| 1 | aleatorio | 1 % | 2 % | 1.0 |
+| 2 | cazador | 100 % | 100 % | 3.0 |
+| 2 | cargador | 0 % | 5 % | 0.0 |
+| 2 | avaro | 0 % | 3 % | 0.0 |
+| 2 | aleatorio | 0 % | 2 % | 0.0 |
+| 3 | cazador | 94 % | 94 % | 2.4 |
+| 3 | cargador | 0 % | 2 % | 0.0 |
+| 3 | avaro | 0 % | 4 % | 0.0 |
+| 3 | aleatorio | 0 % | 1 % | 0.0 |
+| 4 | cazador | 66 % | 84 % | 1.9 |
+| 4 | cargador | 0 % | 0 % | 0.0 |
+| 4 | avaro | 0 % | 2 % | 0.0 |
+| 4 | aleatorio | 0 % | 0 % | 0.0 |
+| 5 | cazador | 45 % | 78 % | 1.8 |
+| 5 | cargador | 0 % | 0 % | 0.0 |
+| 5 | avaro | 0 % | 2 % | 0.0 |
+| 5 | aleatorio | 0 % | 0 % | 0.0 |

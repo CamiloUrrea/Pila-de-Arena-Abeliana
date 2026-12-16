@@ -65,6 +65,8 @@ const SUPERFICIE = [
   'ENEMIGOS',
   'IDS_ENEMIGO',
   'esIdEnemigo',
+  'CURVA_AVALANCHA',
+  'leerHorda',
   'accionesLegales',
   'aplicar',
   'aplicarAdiciones',

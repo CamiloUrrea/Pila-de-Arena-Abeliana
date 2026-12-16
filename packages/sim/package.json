@@ -11,7 +11,8 @@
     "simular": "node src/simular.ts",
     "informe": "node src/informe.ts",
     "barrido": "node src/barrido.ts",
-    "curva-poderes": "node src/curva-poderes.ts"
+    "curva-poderes": "node src/curva-poderes.ts",
+    "avalancha": "node src/avalancha.ts"
   },
   "dependencies": {
     "@pila/core": "workspace:*"
