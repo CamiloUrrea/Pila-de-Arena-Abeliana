@@ -143,7 +143,14 @@ export function leerPartida(almacen: Almacen, curva: CurvaPartida = CURVA_PARTID
   const poderes = p['poderes'] ?? [];
   if (!Array.isArray(poderes) || !poderes.every(esIdPoder) || new Set(poderes).size !== poderes.length) return invalido('poderes mal formados');
   if (poderes.length >= p['ronda']) return invalido('más poderes que rondas ganadas');
-  const partida: EstadoPartida = { semilla: p['semilla'], ronda: p['ronda'], rondas: curva.rondas.length, fase: p['fase'], poderes };
+  const partida: EstadoPartida = {
+    semilla: p['semilla'],
+    ronda: p['ronda'],
+    rondas: curva.rondas.length,
+    fase: p['fase'],
+    poderes,
+    ...(p['revivida'] === true ? { revivida: true as const } : {}),
+  };
   if (partida.ronda > partida.rondas || (partida.fase === 'rondaGanada' && partida.ronda === partida.rondas)) {
     return invalido('ronda fuera de la curva');
   }

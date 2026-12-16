@@ -162,6 +162,28 @@ describe('partida completa', () => {
   });
 });
 
+describe('revivir', () => {
+  it('perder ofrece revivir una vez: repite la misma ronda (mismo estado inicial, mismos poderes) y la segunda derrota ya no', () => {
+    const b = banco(PARTIDA, 99);
+    b.terminar('ganada');
+    b.continuar();
+    const inicioRonda2 = b.ultima().ui.estado;
+    const poderes = b.ultima().partida?.poderes;
+    expect(b.terminar('perdida')).toBe('partidaPerdida');
+    const antes = b.rondas.length;
+    b.juego.alContinuar('revivir');
+    expect(b.rondas).toHaveLength(antes + 1);
+    expect(b.ultima().partida).toMatchObject({ ronda: 2, fase: 'jugando', revivida: true, poderes });
+    expect(b.ultima().ui.estado).toEqual(inicioRonda2);
+    expect(b.terminar('perdida')).toBe('partidaPerdida');
+    b.juego.alContinuar('revivir');
+    expect(b.rondas).toHaveLength(antes + 1);
+    expect(b.continuar()).toBe('nuevaPartida');
+    expect(b.ultima().partida).toMatchObject({ ronda: 1, fase: 'jugando' });
+    expect(b.ultima().partida?.revivida).toBeUndefined();
+  });
+});
+
 describe('?ronda=N', () => {
   it.each([2, 4, 5])('?ronda=%i: la primera ronda ya usa el lado de esa ronda, y «Nueva partida» vuelve a empezar en ella', (n) => {
     const b = banco({ tipo: 'partida', ronda: n }, 5);
@@ -254,6 +276,13 @@ describe('continuacionValida', () => {
     expect(continuacionValida('nuevaPartida', p('perdida'))).toBe(true);
     for (const f of ['jugando', 'rondaGanada'] as const) expect(continuacionValida('nuevaPartida', p(f))).toBe(false);
     expect(continuacionValida('nuevaPartida', null)).toBe(false);
+  });
+
+  it('revivir solo con la partida perdida y sin haber revivido antes', () => {
+    expect(continuacionValida('revivir', p('perdida'))).toBe(true);
+    expect(continuacionValida('revivir', { ...p('perdida'), revivida: true as const })).toBe(false);
+    for (const f of ['jugando', 'rondaGanada', 'ganada'] as const) expect(continuacionValida('revivir', p(f))).toBe(false);
+    expect(continuacionValida('revivir', null)).toBe(false);
   });
 });
 

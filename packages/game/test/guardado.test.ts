@@ -81,6 +81,14 @@ describe('guardar y leer la partida', () => {
     expect(serializar(leido.valor.estado)).toBe(serializar(g.estado));
   });
 
+  it('la partida revivida se guarda y se lee como revivida', () => {
+    const almacen = almacenFalso();
+    const g = guardadoTras(0);
+    const revivida = { ...g, partida: { ...g.partida, revivida: true as const } };
+    guardarPartida(almacen, revivida);
+    expect(leerPartida(almacen)).toEqual({ ok: true, valor: revivida });
+  });
+
   it('seguir jugando tras retomar da lo mismo que sin guardar (mismo azar, mismas manos)', () => {
     const almacen = almacenFalso();
     guardarPartida(almacen, guardadoTras(0));

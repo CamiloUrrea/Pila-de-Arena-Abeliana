@@ -12,7 +12,7 @@ import { borrarPartida, guardarPartida, leerPartida, retomarPartida, seguimiento
 import type { ErrorGuardado, PartidaGuardada } from './guardado.ts';
 import { guiaActiva } from './parametros.ts';
 import type { Parametros } from './parametros.ts';
-import { partidaTerminada, resumenPartida, siguienteRonda, terminarRonda } from './partida.ts';
+import { partidaTerminada, puedeRevivir, resumenPartida, revivir, siguienteRonda, terminarRonda } from './partida.ts';
 import type { EstadoPartida, ResumenPartida } from './partida.ts';
 import {
   cerrarRegistro,
@@ -49,7 +49,7 @@ export type InfoSesion = {
 };
 
 /** Lo que puede pedir el jugador al terminar una ronda. */
-export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida';
+export type Continuacion = 'otraRonda' | 'siguienteRonda' | 'nuevaPartida' | 'revivir';
 
 /** Lo mínimo que el controlador necesita de la escena (en el navegador, la de `render.ts`). */
 export type EscenaJuego = {
@@ -145,6 +145,8 @@ export function continuacionValida(continuacion: Continuacion, partida: EstadoPa
       return partida?.fase === 'rondaGanada';
     case 'nuevaPartida':
       return partida !== null && partidaTerminada(partida);
+    case 'revivir':
+      return partida !== null && puedeRevivir(partida);
   }
 }
 
@@ -387,6 +389,8 @@ export function crearJuego({ parametros, sesion, almacen, entorno, escena }: Opc
         if (!continuacionValida(continuacion, partida)) return;
         if (continuacion === 'siguienteRonda' && partida !== null) {
           siguiente = rondaJuegoDePartida(siguienteRonda(partida, poder));
+        } else if (continuacion === 'revivir' && partida !== null) {
+          siguiente = rondaJuegoDePartida(revivir(partida));
         } else {
           semillaNueva = entorno.semillaAleatoria();
           siguiente = empezarJuego(modo, semillaNueva);

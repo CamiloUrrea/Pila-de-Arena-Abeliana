@@ -39,6 +39,9 @@ export const TEXTOS = {
   nuevaPartidaTactil: 'Nueva partida',
   /** «Siguiente ronda (5×5)». */
   eligePoder: 'Elige un poder para el resto de la partida:',
+  /** Las opciones del fin de una partida perdida que aún puede revivir. */
+  revivir: { nombre: 'Revivir', descripcion: (ronda: number) => `Vuelve a jugar la ronda ${ronda} desde el principio (una vez por partida)` },
+  nuevaPartidaOpcion: { nombre: 'Nueva partida', descripcion: 'Empieza otra vez desde la ronda 1' },
   siguienteRonda: (lado: number): string => `Siguiente ronda (${describirLado(lado)})`,
   /** Banda superior en una partida: «Ana · Partida 2 · Ronda 3/8 · 5×5 · mejor 4/8». */
   bandaPartida: (b: {

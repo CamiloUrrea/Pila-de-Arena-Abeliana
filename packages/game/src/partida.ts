@@ -21,6 +21,8 @@ export type EstadoPartida = {
   readonly fase: FasePartida;
   /** Poderes elegidos al ganar rondas, en orden; se aplican a la configuración de cada ronda siguiente. */
   readonly poderes: readonly IdPoder[];
+  /** Si ya se usó el revivir de la partida (una vez por partida). */
+  readonly revivida?: true;
 };
 
 /** La curva de la partida del juego: la del modo Avalancha. */
@@ -113,6 +115,19 @@ export function siguienteRonda(p: EstadoPartida, poder: IdPoder | null = null): 
   if (p.fase !== 'rondaGanada') return p;
   const valido = poder !== null && ofertaPoderes(p).includes(poder);
   return { ...p, ronda: p.ronda + 1, fase: 'jugando', poderes: valido ? [...p.poderes, poder] : p.poderes };
+}
+
+/** Si se puede revivir: la partida se perdió y aún no se usó el revivir. */
+export function puedeRevivir(p: EstadoPartida): boolean {
+  return p.fase === 'perdida' && p.revivida !== true;
+}
+
+/**
+ * Revive la partida perdida: vuelve a jugar la ronda en la que se perdió desde el principio (la misma ronda, con sus
+ * poderes y su semilla), una sola vez por partida. Si no se puede, no cambia nada.
+ */
+export function revivir(p: EstadoPartida): EstadoPartida {
+  return puedeRevivir(p) ? { ...p, fase: 'jugando', revivida: true } : p;
 }
 
 /** Si la partida terminó, ganada o perdida. */
