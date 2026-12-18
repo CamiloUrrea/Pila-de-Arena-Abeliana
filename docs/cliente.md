@@ -475,3 +475,7 @@ vidas como corazones. Al ganar una ronda se ofrecen `PODERES_AVALANCHA` (Corazó
   escape. `sonido.ts` la sintetiza con Web Audio (sin archivos) y vibra con `navigator.vibrate`.
 - Botón ♪ junto al ritmo (o tecla M) para silenciar; se recuerda en `localStorage` (`pila.sonido`). `?sonido=0` arranca
   en silencio.
+
+## Modo Duelo en pantalla (2026-12-18)
+
+`?modo=duelo` (`game/src/modoDuelo.ts`, parte pura en `dueloVista.ts`). Una presentación del rival (nombre, lema, tablero con barriles), y después: tocas una casilla vacía o tuya; la cadena se anima oleada a oleada, cada vez más rápido (`duracionOleada`), con destellos, chispas, temblor y «CADENA ×N»; las conquistas disparan el golpe seco (parón + zoom). El rival piensa 650 ms y marca la casilla antes de jugar. Arriba, la barra del tira y afloja del territorio; abajo, el botón de la bomba con su carga y el recuento. Ganar desbloquea el siguiente rival (`pila-arena-abeliana:duelo` en `localStorage`).

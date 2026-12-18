@@ -5,6 +5,7 @@
 import type { Almacen } from './almacenamiento.ts';
 import { copiarAlPortapapeles } from './exportacion.ts';
 import { crearJuego } from './juego.ts';
+import { arrancarDuelo } from './modoDuelo.ts';
 import { arrancarHeroe } from './modoHeroe.ts';
 import type { EscenaJuego } from './juego.ts';
 import { fechaDiaria } from './diario.ts';
@@ -57,6 +58,13 @@ async function arrancar(): Promise<void> {
     const sonido = crearSonido(window);
     sonido.silenciar(new URLSearchParams(window.location.search).get('sonido') === '0');
     await arrancarHeroe(document.getElementById('juego') ?? document.body, sonido, semillaAleatoria());
+    return;
+  }
+  // Modo Duelo: `?modo=duelo`, tú contra cinco rivales por la arena.
+  if (new URLSearchParams(window.location.search).get('modo') === 'duelo') {
+    const sonido = crearSonido(window);
+    sonido.silenciar(new URLSearchParams(window.location.search).get('sonido') === '0');
+    await arrancarDuelo(document.getElementById('juego') ?? document.body, sonido, almacenNavegador, semillaAleatoria());
     return;
   }
   const parametros = leerParametros(window.location.search, semillaAleatoria);

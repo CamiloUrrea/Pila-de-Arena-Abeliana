@@ -243,3 +243,17 @@ Decisiones revisadas y aprobadas al cerrar T0.1, con la alternativa descartada e
 ## Modo Héroe (prototipo, 2026-12-16)
 
 En `heroe.ts`, aparte de las reglas por tiradas. Cada pulso del compás (`pulsoHeroe(estado, movimiento, granos)`): (1) el héroe se mueve una casilla y deja `granos` (1, 2 en fiebre) en la casilla que abandona, o embiste al bicho que tiene delante (1 de daño, sin moverse); (2) los derrumbes se resuelven con `resolverOleadas` y cada uno quita 1 de vida a los bichos de su casilla y de las 4 vecinas; (3) cada bicho baja una fila cada `periodoEnemigo` pulsos (escarabajo 4, caparazón 8, avispa 2), aplanando la casilla en la que entra; si cae sobre el héroe le quita una vida y desaparece, y si sale por abajo quita una vida; (4) llega el grupo de la horda que toca, cada bicho en una columna libre de arriba elegida con el flujo `horda`. Se gana sin bichos ni llegadas pendientes y se pierde sin vidas. Es un prototipo: si se adopta, sustituirá a la colocación de granos.
+
+## Modo Duelo (2026-12-18)
+
+`core/src/duelo.ts`, aparte de las rondas y de la Avalancha. Dos jugadores (1 = la persona, 2 = el rival) en un tablero `lado × lado` con `umbral` 4:
+
+- Por turno, un grano en una casilla **vacía o propia**; la casilla pasa a ser de quien juega.
+- Los derrumbes son los de siempre (por oleadas simultáneas, −4 en la casilla, +1 a cada vecina, lo que sale por el borde se pierde), con una regla nueva: **cada vecina que recibe arena pasa a ser de quien hizo la jugada**. Una casilla que queda con 0 granos vuelve a no tener dueño. Toda la cadena es del que juega.
+- **Barriles**: casillas neutrales con arena al empezar (las propone el rival y se ven antes de jugar). No se puede jugar en ellas; se conquistan con arena de un derrumbe.
+- **Bomba**: cada oleada de más en una cadena propia suma 1 de carga (hasta `cargaBomba`, 3). Con la carga llena, la bomba pone un grano en cualquier casilla y en sus 4 vecinas, aunque sean del rival, y gasta la carga.
+- **Fin**: cuando los dos han jugado, quien se queda sin casillas pierde. Si los dos agotan sus `turnos` (40; 50 en el jefe), gana quien tenga más arena; con la misma, más casillas; si no, empate.
+- El rival es `mejorJugada`: minimax con poda alfa-beta de `profundidad` medias jugadas sobre `valorarDuelo`, con `ruido` (probabilidad de elegir otra de la mitad buena) para los rivales fáciles. Su azar sale de `azarDuelo(semilla)`, determinista.
+- `RIVALES_DUELO`: Grano, Duna, Pólvora (4 barriles), Ciclón y Volcán (jefe, 6 × 6 con barriles en el centro).
+
+Es una desviación consciente de la regla de la Avalancha (aquí no hay bichos): conserva el montón abeliano y le añade la propiedad de las casillas. Ver `docs/simulador.md` para la curva.

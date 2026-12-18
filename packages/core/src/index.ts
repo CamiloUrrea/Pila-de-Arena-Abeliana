@@ -41,6 +41,8 @@ export { CURVA_AVALANCHA, leerHorda } from './data/curva-avalancha.ts';
 export { DANO_FIEBRE } from './avalancha.ts';
 export { MOVIMIENTOS, NIVELES_HEROE, PULSOS_POR_AVANCE, iniciarHeroe, leerGrupos, periodoEnemigo, pulsoHeroe } from './heroe.ts';
 export type { ConfigHeroe, EnemigoHeroe, EstadoHeroe, EventoHeroe, Movimiento } from './heroe.ts';
+export { DUELO_BASE, RIVALES_DUELO, azarDuelo, bombaLista, iniciarDuelo, jugadaValida, jugadasValidas, jugarDuelo, mejorJugada, recuento, valorarDuelo } from './duelo.ts';
+export type { CasillaDuelo, ConfigDuelo, Dueno, EstadoDuelo, Jugada, Jugador, Oleada, ResultadoJugada, RivalDuelo } from './duelo.ts';
 
 // Tipos.
 export type { ErrorResolucion } from './oleadas.ts';

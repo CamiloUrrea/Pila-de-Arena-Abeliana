@@ -404,3 +404,17 @@ Modo Héroe: 100 partidas por nivel y bot (semillas 1..100)
 | 3 | aleatorio | 0 % | 2 % | - | 29 |
 | 3 | buscador1 | 0 % | 14 % | - | 41 |
 | 3 | buscador3 | 21 % | 70 % | 1.0 | 81 |
+
+## Modo Duelo (2026-12-18)
+
+`pnpm --filter @pila/sim duelo [partidas]` enfrenta a cada rival de `RIVALES_DUELO` con cuatro tipos de jugador: `al azar`, `novata` (mira 1 jugada y se despista un 35 %), `atenta` (mira 1 jugada) y `buena` (mira 2). La persona empieza. Criterio: jugar al azar casi nunca gana; quien piensa gana a los primeros rivales; el jefe exige pensar dos jugadas. Corrida con 30 duelos:
+
+| Rival | al azar | novata | atenta | buena | Jugadas por duelo | Rival piensa (ms, máx.) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Grano | 3 % | 77 % | 77 % | 100 % | 59–70 | 0,1 (4) |
+| Duna | 7 % | 53 % | 57 % | 100 % | 62–66 | 0,0 (1) |
+| Pólvora | 13 % | 50 % | 37 % | 93 % | 47–49 | 0,0 (1) |
+| Ciclón | 0 % | 10 % | 20 % | 57 % | 62–71 | 0,7 (8) |
+| Volcán | 0 % | 7 % | 10 % | 43 % | 71–85 | 2,6 (25) |
+
+Casi todos los duelos acaban por eliminación (antes del tope de turnos), con cadenas de 10 oleadas o más al final, cuando el tablero está lleno.
